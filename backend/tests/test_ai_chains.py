@@ -27,7 +27,7 @@ def run_one(text: str, rating: int) -> ReviewAnalysis:
     return outcome.value
 
 
-# ---- Golden examples from INITIAL.md -------------------------------------------------------------
+# ---- Golden examples ---------------------------------------------------------------------------
 
 def test_golden_wrong_order():
     r = run_one("Wrong order delivered", 1)

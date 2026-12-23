@@ -1,6 +1,6 @@
 # Unar API contract v1
 
-Base path `/api/v1`. JSON unless stated. The machine-readable schema is generated from the FastAPI app into `contracts/openapi.json` (integration task) and compiled into the typed client `frontend/src/api/schema.ts`. This document is the source of intent; the OpenAPI file is the source of shape.
+Base path `/api/v1`. JSON unless stated. The machine-readable schema is generated from the FastAPI app into `contracts/openapi.json` (`python backend/scripts/export_openapi.py`) and compiled into the typed client `frontend/src/api/schema.ts`. This document is the source of intent; the OpenAPI file is the source of shape.
 
 ## Conventions
 
@@ -52,13 +52,13 @@ Required header: `review_id,date,platform,rating,review_text` (order free, case-
 
 ## Shapes (summary)
 
-- `Session {workspace_id, workspace_name, created_at}`
+- `Session {workspace_id, workspace_name, created_at, ai_mode: demo|live, ai_provider}`
 - `Upload {id, filename, status: validated|rejected, total_rows, valid_rows, excluded_rows, preview[≤20 rows], exclusions[{row, review_id, reasons[{code, message}]}], extra_columns[], is_demo, created_at}`
 - `Analysis {id, upload_id, filename, status: queued|running|completed|partial|failed|cancelled, mode: demo|live, provider, is_demo, total, done, failed, pending, created_at, started_at, finished_at}`
 - `AnalysisStatus {id, status, total, done, failed, pending, processing, progress, reconciled}` where `reconciled ⇔ done + failed + pending + processing = total`
 - `Review {id, analysis_id, review_id, date, platform, rating, review_text, state: pending|processing|done|failed, sentiment, category, urgency, language, summary, suggested_reply, status: open|resolved|needs_review|pending, attempts, last_error, resolved_at}`
 - `Dashboard {analysis_id, date_from, date_to, totals{uploaded, analysed, failed, pending}, mean_rating{value, denominator}, sentiment[], category[], platform[], language[], urgency[], daily[], urgent{high_open, high_resolved, high_total}, denominators{…}}` — every distribution item is `{key, count, pct}` with `pct` over the stated denominator.
-- `Report {analysis_id, week_start, week_end, timezone, status: ready|insufficient_data, mode, provider, verified{…pandas numbers…}, complaints[{title, explanation, review_ids[], count}], praises[…], actions[{action, rationale, review_ids[]}], generated_at}`
+- `Report {analysis_id, week_start, week_end, timezone, status: ready|insufficient_data|ai_unavailable, mode, provider, verified{…pandas numbers…}, complaints[{title, explanation, review_ids[], count}], praises[…], actions[{action, rationale, review_ids[]}], generated_at}`
 
 ## AI contract
 

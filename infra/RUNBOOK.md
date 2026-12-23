@@ -1,4 +1,4 @@
-# Unar runbook (local MVP)
+# Unar operations runbook
 
 Hosting is **local only**. No deployment target exists; nothing here deploys anywhere.
 
@@ -37,7 +37,7 @@ docker compose -f infra/docker-compose.yml exec -T db createdb -U unar unar_rest
 Get-Content unar-backup.dump -Encoding Byte -ReadCount 0 | docker compose -f infra/docker-compose.yml exec -T db pg_restore -U unar -d unar_restore
 ```
 
-Not yet drilled (see `docs/handoffs/platform.md`).
+Drilled on 2026-12-23 on a local PostgreSQL 16 container with synthetic data: the dump restored into a disposable database with matching row counts, and `/health/ready` returned 200 against it.
 
 ## Incidents
 
@@ -61,7 +61,7 @@ The worker purges uploads, analyses, results and reports older than `UNAR_RETENT
 Only after the owner approves the provider's data terms, the model and the spend. Demo mode always stays on the labelled fixture.
 
 1. Dev (`infra\dev.ps1`): put the settings in `backend\.env` (git-ignored). Docker Compose: put them in `infra\.env` (git-ignored) or the PowerShell session; Compose passes them to api and worker.
-2. OpenAI gpt-4o-mini (owner choice; re-check the prices on OpenAI's pricing page, they are used by the cost ceiling):
+2. OpenAI gpt-4o-mini (re-check the prices on OpenAI's pricing page, they are used by the cost ceiling):
    ```
    UNAR_AI_PROVIDER=openai
    UNAR_LIVE_AI_ENABLED=true

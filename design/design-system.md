@@ -1,6 +1,6 @@
 # Unar design system
 
-Primary task: a support lead opens Unar at 9:30, sees what needs a reply today, and a manager reads last week's verified report in five minutes. Audience: Indian restaurant operations teams, English + Tamil readers. Brand: **Unar** with **உணர்** always shown together. Assets: original SVG mark (`design/brand/unar-mark.svg`, made for this project, no third-party license). Fonts: Inter and Noto Sans Tamil (SIL Open Font License 1.1, loaded from Google Fonts with system fallbacks).
+Primary task: a support lead opens Unar at 9:30, sees what needs a reply today, and a manager reads last week's verified report in five minutes. Audience: Indian restaurant operations teams, English + Tamil readers. Brand: **Unar** with **உணர்** always shown together. Assets: original SVG mark (`design/brand/unar-mark.svg`, made for this project, no third-party license). Fonts: Inter and Noto Sans Tamil (SIL Open Font License 1.1, self-hosted through `@fontsource` packages with system fallbacks).
 
 ## Two directions compared on the same content
 
@@ -14,7 +14,7 @@ Content used for both: 200-review demo batch, HIGH inbox of 23 items including t
 | Tamil | Noto Sans Tamil at the same size, line-height 1.6 for Tamil runs | Serif has no Tamil glyphs → mixed-script mismatch |
 | Fit | Daily triage, scanning, keyboard use | Reading once a week |
 
-**Decision:** A for the application shell and all triage screens. B's editorial treatment is reserved for the weekly report body only (narrow 720 px measure, larger type, verified-number blocks separated from prose), exactly as `INITIAL.md` asks. Reviewer: coordinator (owner usability review pending).
+**Decision:** A for the application shell and all triage screens. B's editorial treatment is reserved for the weekly report body only (narrow 720 px measure, larger type, verified-number blocks separated from prose), as the product brief requires. Usability review with restaurant staff is still pending.
 
 ## Tokens
 

@@ -1,8 +1,0 @@
-# Backup/restore drill 2026-12-23T07:53:51+05:30 on unar-test-pg (PostgreSQL 16), source db unar_e2e (synthetic E2E data)
-columns: workspaces|uploads|upload_rows|analyses|review_results|reports
-source:   20|14|2410|14|2410|2
-dump bytes 277691
-restore exit=0
-restored: 20|14|2410|14|2410|2
-alembic version: 0001_initial
-app /health/ready on restored db: 200 {'status': 'ok', 'database': 'ok'}

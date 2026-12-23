@@ -84,7 +84,7 @@ def cost_guarded(model: Runnable[Any, Any], schema: type[BaseModel], settings: S
     """Refuse the call (no request sent) when the worst-case price of the invocation, every allowed retry
     included, exceeds the per-invocation ceiling."""
 
-    attempts = settings.ai_max_retries + 1  # the ceiling covers the whole invocation, retries included (INITIAL A6)
+    attempts = settings.ai_max_retries + 1  # the ceiling covers the whole invocation, retries included
 
     def guard(prompt: Any) -> Any:
         text = prompt.to_string() if hasattr(prompt, "to_string") else str(prompt)

@@ -30,13 +30,13 @@ class Settings(BaseSettings):
     max_upload_rows: int = Field(default=2000, alias="UNAR_MAX_UPLOAD_ROWS")
 
     # AI. Fixture is the default; a live provider needs its key, model, prices, a cost ceiling and explicit enablement.
-    ai_provider: str = Field(default="fixture", alias="UNAR_AI_PROVIDER")  # fixture | openai (chosen) | gemini
+    ai_provider: str = Field(default="fixture", alias="UNAR_AI_PROVIDER")  # fixture | openai | gemini
     live_ai_enabled: bool = Field(default=False, alias="UNAR_LIVE_AI_ENABLED")
     google_api_key: SecretStr | None = Field(default=None, alias="GOOGLE_API_KEY")
     gemini_model: str = Field(default="", alias="UNAR_GEMINI_MODEL")
     gemini_region: str = Field(default="", alias="UNAR_GEMINI_REGION")
     openai_api_key: SecretStr | None = Field(default=None, alias="OPENAI_API_KEY")
-    openai_model: str = Field(default="gpt-4o-mini", alias="UNAR_OPENAI_MODEL")  # owner choice (project.json)
+    openai_model: str = Field(default="gpt-4o-mini", alias="UNAR_OPENAI_MODEL")  # default live model
     # Optional: e.g. a data-residency endpoint for your OpenAI project. Blank uses the SDK default.
     openai_base_url: str = Field(default="", alias="UNAR_OPENAI_BASE_URL")
     # Owner-supplied list prices for the chosen model (USD per million tokens), used by the per-call cost ceiling.

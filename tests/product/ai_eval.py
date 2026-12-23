@@ -213,6 +213,7 @@ def main() -> int:
         " sampling settings, cost, per-language failure review and bilingual human review of outputs.",
     ]
     out = ROOT / "reports" / "quality" / ("ai-evaluation-live.md" if live else "ai-evaluation.md")
+    out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"wrote {out}: " + ", ".join(f"{k}={v:.3f}" for k, v in metrics.items()) + (f" FAILED {failed}" if failed else " PASS"))
     return 1 if failed else 0

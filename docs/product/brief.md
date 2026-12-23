@@ -2,7 +2,7 @@
 
 ஆயிரம் கருத்துகள். ஆழமான புரிதல். · *A thousand opinions. A deeper understanding.*
 
-Source of intent: `INITIAL.md` (reconciled with `project.json`, no conflicts found). Fixture product, synthetic data only.
+This brief records who Unar is for, the journeys it supports and the product decisions behind it. All bundled data is synthetic.
 
 ## Outcome
 
@@ -38,7 +38,7 @@ CSV upload → validation and preview → confirm analysis → per-row classific
 |---|---|---|
 | Identity | Anonymous local session per demo workspace (httpOnly cookie) | No sign-up for the MVP; real identity is an owner decision before real data |
 | Tenancy | Workspace owns uploads, analyses, results, reports | All IDs are scoped; foreign IDs are indistinguishable from missing (404) |
-| AI provider | Deterministic fixture provider by default; OpenAI `gpt-4o-mini` adapter (OpenAI default region) behind configuration; Gemini adapter kept as an optional alternative | Owner chose OpenAI gpt-4o-mini; spend approved for evaluation runs only; app stays in demo mode until live mode is enabled in `.env`; ceiling USD 0.05 per invocation including retries |
+| AI provider | Deterministic fixture provider by default; OpenAI `gpt-4o-mini` adapter behind configuration; Gemini adapter as an optional alternative | The app stays in demo mode until live mode is enabled in `.env`; each model invocation is capped at USD 0.05 including retries |
 | Metrics | pandas over stored rows only | The model never produces numbers shown to users |
 | Retention | 30 days (provisional), purge on delete | Owner must confirm before real data |
 | Demo mode | "Try demo" loads a labelled synthetic 200-review dataset | Every fixture result carries a visible "Demo · fixture results" label |
@@ -57,4 +57,4 @@ None in development. The OpenAI adapter (and the optional Gemini adapter) are th
 
 ## Acceptance
 
-AC-1 … AC-6 map one-to-one to A1 … A6 in `INITIAL.md` and `PRPs/unar-prp.md`. Golden examples for QA are listed in `INITIAL.md` and encoded as tests in `backend/tests/test_ai_chains.py`.
+Acceptance criteria AC-1 … AC-6 map one-to-one to journeys A1 … A6 above. Golden AI examples are encoded as tests in `backend/tests/test_ai_chains.py`; the multilingual evaluation set lives in `tests/product/ai_eval.py`.
