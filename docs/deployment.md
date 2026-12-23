@@ -20,13 +20,13 @@ Compose passes AI and database settings to `migrate`, `api` and `worker` from yo
 UNAR_DB_PASSWORD=change-me
 UNAR_AI_PROVIDER=fixture
 UNAR_LIVE_AI_ENABLED=false
-# For live AI, see the README section "Live AI provider configuration":
+# For live AI, see the README section "Live AI configuration":
 # OPENAI_API_KEY=...
 # UNAR_AI_INPUT_USD_PER_MTOK=0.15
 # UNAR_AI_OUTPUT_USD_PER_MTOK=0.60
 ```
 
-Host ports: `UNAR_DB_PORT` (5432), `UNAR_API_PORT` (8000), `UNAR_WEB_PORT` (8080). All are bound to `127.0.0.1`.
+Host ports: `UNAR_DB_PORT` (5432), `UNAR_API_PORT` (8000), `UNAR_WEB_PORT` (8080). All are bound to `127.0.0.1`. Every setting is listed in [configuration.md](configuration.md).
 
 ## Start, update, stop
 

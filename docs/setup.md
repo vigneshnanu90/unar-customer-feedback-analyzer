@@ -1,6 +1,6 @@
 # Local setup
 
-This page expands on the [README quick start](../README.md#getting-started) with ports, platform notes and verification steps.
+This page expands on the README's [Quick Start](../README.md#quick-start) and [Detailed installation](../README.md#detailed-installation) with ports, platform notes and verification steps. All settings are listed in [configuration.md](configuration.md).
 
 ## Ports used
 

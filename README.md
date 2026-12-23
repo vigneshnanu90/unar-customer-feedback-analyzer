@@ -7,87 +7,137 @@
 
 Unar helps restaurant teams in India make sense of hundreds of customer reviews from Google, Zomato, Swiggy and Amazon, written in English, Tamil or Tanglish. Upload a CSV and Unar classifies every review, flags the complaints that need a reply today, drafts a polite response for a human to check, and writes a weekly report whose numbers are calculated from your data, not by the AI model.
 
-![Unar dashboard](docs/images/dashboard.png)
+![Unar analytics dashboard showing review totals, sentiment split and topic chart](docs/images/dashboard.png)
 
 ---
 
 ## Contents
 
-- [Product overview](#product-overview)
-- [Problem statement](#problem-statement)
+- [Quick Start](#quick-start)
+- [Social Eagle Buildathon](#social-eagle-buildathon)
+- [Buildathon Requirements and Verification](#buildathon-requirements-and-verification)
 - [Key features](#key-features)
 - [Screenshots](#screenshots)
 - [Supported languages](#supported-languages)
 - [Technology stack](#technology-stack)
-- [System architecture](#system-architecture)
-- [AI analysis workflow](#ai-analysis-workflow)
+- [Architecture](#architecture)
+- [AI processing workflow](#ai-processing-workflow)
 - [Project structure](#project-structure)
-- [Getting started](#getting-started)
-- [Environment variables](#environment-variables)
-- [Running with Docker Compose](#running-with-docker-compose)
+- [Detailed installation](#detailed-installation)
+- [Configuration](#configuration)
 - [Demo mode](#demo-mode)
-- [Live AI provider configuration](#live-ai-provider-configuration)
-- [Sample CSV input](#sample-csv-input)
-- [Expected analysis output](#expected-analysis-output)
+- [Live AI configuration](#live-ai-configuration)
+- [CSV input and analysis output](#csv-input-and-analysis-output)
 - [API documentation](#api-documentation)
-- [Testing](#testing)
+- [Testing and evaluation](#testing-and-evaluation)
+- [Deployment](#deployment)
 - [Troubleshooting](#troubleshooting)
 - [Known limitations](#known-limitations)
-- [Future improvements](#future-improvements)
+- [Roadmap](#roadmap)
 
 ---
 
-## Product overview
+## Quick Start
 
-Unar is a web application with a FastAPI backend, a PostgreSQL database, a background worker and a React frontend.
+**Prerequisites:** Git and Docker with Docker Compose v2 (for example Docker Desktop). No API key is needed: the default configuration runs the free, offline demo classifier.
 
-1. **Upload** a CSV export of reviews. Unar validates every row and explains each exclusion with its row number.
-2. **Analyse.** A worker classifies each review: sentiment, topic, urgency and language, plus a one-sentence English summary and a suggested reply.
-3. **Triage** urgent complaints in an inbox, filter and search all reviews, and mark items resolved.
-4. **Understand** the batch on a dashboard and in a weekly report (Monday–Sunday, India time) with top complaints, praises and three suggested actions.
-5. **Export** the results as an Excel-safe CSV.
+```bash
+git clone https://github.com/vigneshnanu90/unar-customer-feedback-analyzer.git
+cd unar-customer-feedback-analyzer
+docker compose -f infra/docker-compose.yml up --build -d
+```
 
-Every analysis runs in one of two modes, and the interface always shows which:
+The first run builds the images. Then:
 
-- **Demo:** a free, deterministic rule-based classifier that runs offline.
-- **Live AI:** OpenAI `gpt-4o-mini` by default, with Google Gemini as an option. It is off until you enable it.
+1. **Check readiness:** `docker compose -f infra/docker-compose.yml ps` should show `api` as *healthy* and `migrate` as *exited (0)*. You can also open http://localhost:8000/health/ready, which returns `{"status":"ok","database":"ok"}`.
+2. **Open the app** at **http://localhost:8080**. API docs are at http://localhost:8000/docs.
+3. **Try the demo:** click **Try demo** to analyse 200 synthetic reviews, or upload `samples/unar-synthetic-20.csv` from **Upload CSV**.
+4. **Stop:** `docker compose -f infra/docker-compose.yml down`. Your data stays in the `unar-db` volume.
 
-## Problem statement
+If port 5432, 8000 or 8080 is already in use, set `UNAR_DB_PORT`, `UNAR_API_PORT` or `UNAR_WEB_PORT` before `up` (see [Deployment](docs/deployment.md#configuration)). For hot-reload development, see [Detailed installation](#detailed-installation).
 
-Restaurant managers receive a steady stream of reviews across several platforms. Reading them dashboard by dashboard, copying them into spreadsheets and replying ad hoc takes hours. Reviews in Tamil and Tanglish are often skipped entirely, and the most serious complaints (food safety, abusive staff, wrong orders) can go unanswered for days.
+## Social Eagle Buildathon
 
-Unar's goal: a support lead can see what needs a reply today, and a manager can read a verified summary of last week, in about five minutes.
+Unar (உணர்) implements the **ReviewLens: Customer Feedback Analyzer** use case from the Social Eagle AI Academy intermediate track (Track 1: Gen AI | LangChain; core skill: structured LLM output).
+
+### Architecture decision
+
+The reference implementation specifies a Streamlit web app. Unar instead uses React, TypeScript, FastAPI and PostgreSQL. This is an intentional engineering choice to support:
+
+- persistent analysis history;
+- background batch processing that survives restarts;
+- interactive dashboards with drill-down;
+- typed API contracts shared by backend and frontend;
+- a bilingual English–Tamil interface.
+
+The core of the use case is retained unchanged:
+
+- LangChain LCEL chains (`ChatPromptTemplate | model`);
+- Pydantic structured output via `with_structured_output()`;
+- batched classification with `max_concurrency`;
+- map-then-reduce weekly insights;
+- pandas-based calculations;
+- the specified CSV format and output fields.
+
+## Buildathon Requirements and Verification
+
+The use case defines six completion criteria. Here is how each is implemented and how it is verified.
+
+| # | Requirement | Implementation | Verification evidence | Status |
+|---|---|---|---|---|
+| 1 | Processes a 200+ row CSV without crashing or timing out | A database-backed job queue with a worker that claims rows in batches of 20 (`FOR UPDATE SKIP LOCKED` plus a lease) and commits every row independently, so a crash resumes instead of restarting. Uploads accept up to 2,000 rows. See [`processing.py`](backend/app/services/processing.py). | [`test_analyses.py`](backend/tests/test_analyses.py): `test_500_rows_complete_without_duplicate_results` (500 rows, no duplicates) and `test_crash_mid_batch_resumes_unfinished_rows`. The 200-row demo dataset is processed in browser tests and in Docker Compose. | ✅ Automated, with the demo provider. Live-model throughput for 200+ rows has not been benchmarked. |
+| 2 | Every review has all 6 fields, each from the allowed list | `ReviewAnalysis` uses `Literal` enums for sentiment, category, urgency and language, plus a length-checked summary and reply ([`schemas.py`](backend/app/ai/schemas.py)). Invalid output is retried (2 retries with backoff); reviews that still fail are marked **needs review**, kept out of the analysed counts, and can be retried from the UI ([`classify.py`](backend/app/ai/classify.py), [`runtime.py`](backend/app/ai/runtime.py)). | [`test_ai_chains.py`](backend/tests/test_ai_chains.py): `test_all_outputs_valid_and_review_id_not_in_prompt`, `test_retry_recovers_after_429_and_malformed_output`, `test_retry_exhaustion_marks_needs_review`. [`test_analyses.py`](backend/tests/test_analyses.py): `test_rate_limit_timeout_and_malformed_rows_become_needs_review_then_retry`. | ✅ Automated |
+| 3 | Tamil and Tanglish reviews get a correct English summary | The prompt requires one English sentence for every language. A guardrail rejects any summary containing Tamil script, more than one sentence, or more than 40 words, and the output is retried ([`guards.py`](backend/app/ai/guards.py)). | Format checks: `test_golden_tamil_positive`, `test_golden_tanglish_extra_charge` and `test_language_detection` in [`test_ai_chains.py`](backend/tests/test_ai_chains.py). The multilingual golden set in [`ai_eval.py`](tests/product/ai_eval.py) scores the English-summary rate. | ⚠️ Partial. English, single-sentence format is checked automatically. Semantic accuracy has been checked only on a small synthetic set, without independent bilingual human review. |
+| 4 | Report numbers exactly match the table, calculated in pandas | All counts, percentages and means come from pandas over stored rows ([`metrics.py`](backend/app/services/metrics.py), [`dashboard.py`](backend/app/services/dashboard.py), [`reports.py`](backend/app/services/reports.py)). The model writes only themes and actions that cite review IDs, and prose with invented numbers or unknown IDs is rejected. If the AI part fails, the verified numbers are still shown. | [`test_dashboard_reports.py`](backend/tests/test_dashboard_reports.py): `test_dashboard_complete_batch_reconciles_with_rows`, `test_weekly_report_numbers_and_references_verified`, `test_report_ai_failure_still_shows_verified_numbers`. | ✅ Automated |
+| 5 | HIGH urgency filter works and the enriched CSV opens correctly in Excel | Urgent inbox and repeatable `urgency` filter ([`reviews.py`](backend/app/services/reviews.py), [`frontend/src/features/urgent`](frontend/src/features/urgent)). Export is UTF-8 with BOM, CRLF line endings and every field quoted; Tamil text is preserved; cells starting with `=`, `+`, `-`, `@`, tab or CR are prefixed with `'` (`export_csv` in [`reviews.py`](backend/app/services/reviews.py)). | [`test_reviews.py`](backend/tests/test_reviews.py): `test_high_inbox_and_resolution_never_change_urgency`, `test_combined_filters_match_manual_filtering`, `test_export_is_excel_safe_utf8_bom_with_tamil`, `test_export_preserves_tamil`. Browser tests in [`journeys.spec.ts`](tests/product/e2e/journeys.spec.ts) cover the urgent inbox and the downloaded file's BOM. | ✅ Automated. Opening the file manually in Microsoft Excel has not been verified. |
+| 6 | API key loaded from a `.env` file, never hard-coded | Settings load from environment variables and `backend/.env` via pydantic-settings, with keys held as `SecretStr` ([`config.py`](backend/app/config.py)). [`.env.example`](backend/.env.example) ships blank keys. `.env` files are git-ignored and excluded from Docker images ([`.gitignore`](.gitignore), [`.dockerignore`](.dockerignore)). | Tests strip key variables and ignore `backend/.env` ([`conftest.py`](backend/tests/conftest.py)). A repository secret scan found no keys. | ✅ Verified |
+
+See [Testing and evaluation](#testing-and-evaluation) for how to reproduce these checks.
 
 ## Key features
 
 | Area | What it does |
 |---|---|
-| CSV upload and validation | Columns `review_id, date, platform, rating, review_text` in any order; UTF-8 with or without BOM; up to 2 MB and 2,000 rows. Per-row exclusions with reasons (invalid date, rating outside 1–5, blank text, duplicate ID…) and a preview before anything is analysed. |
-| AI classification | Six validated fields per review: sentiment, category (`food_quality`, `delivery`, `price`, `staff`, `packaging`, `app`), urgency (`high`/`medium`/`low`), language, English summary and suggested reply. |
-| Urgency safety net | Multilingual keyword signals (for example food poisoning, hair in food, abusive staff, wrong order) can raise urgency to *high* but never lower it. |
-| Reply guardrails | Suggested replies may not promise refunds or compensation, or claim an action was already taken. Replies are copy-only; Unar never posts anything. |
-| Urgent inbox | Open high-urgency complaints first, with a detail drawer, copyable reply and resolve/reopen. |
-| Review explorer | Full-text search plus combinable filters by date, platform, language, rating, category, urgency, sentiment and status. |
-| Dashboard | Totals, mean rating, negative share, urgent counts and charts by sentiment, topic, platform, language and day, all computed with pandas from stored rows. Chart segments drill into the matching reviews. |
-| Weekly report | Up to three complaint themes, top praises and exactly three actions, each linked to real supporting reviews. Prose containing invented numbers or unknown review IDs is rejected. |
-| History | Past batches, with retry for failed rows and deletion of a batch and its data. |
-| Export | UTF-8 BOM CSV with every field quoted and spreadsheet formulas neutralised (`=`, `+`, `-`, `@`). |
-| Bilingual interface | English and Tamil UI with a header toggle that persists. |
-| Resilient processing | Jobs survive worker crashes: rows are checkpointed and leased, and transient model failures are retried with backoff. |
-| Cost control | Each live model call is priced worst-case before sending and refused above a configurable ceiling (default USD 0.05, retries included). |
-| Privacy defaults | Anonymous workspace sessions (httpOnly cookie), strict workspace isolation, no review text or secrets in logs, 30-day retention purge. |
+| CSV upload and validation | Columns `review_id, date, platform, rating, review_text` in any order; UTF-8 with or without BOM; up to 2 MB and 2,000 rows. Per-row exclusions with reasons, and a preview before anything is analysed. |
+| Structured AI classification | Sentiment, category (`food_quality`, `delivery`, `price`, `staff`, `packaging`, `app`), urgency (`high`/`medium`/`low`), language, a one-sentence English summary and a suggested reply. |
+| Weekly insights report | Monday–Sunday (India time). Up to three complaint themes, top praises and exactly three actions, each linked to supporting reviews, beside pandas-verified numbers. |
+| Dashboard | Totals, mean rating, negative share, urgent counts and charts by sentiment, topic, platform, language and day. Chart segments drill into the matching reviews. |
+| Urgent inbox | Open high-urgency complaints first, with a detail drawer, copy-only suggested reply and resolve/reopen. |
+| Excel-safe export | UTF-8 BOM CSV with formula protection. |
+
+**Beyond the baseline use case:**
+
+- **Bilingual interface:** English and Tamil, with a header toggle that persists.
+- **Tanglish understanding:** Tamil written in Latin script is detected and analysed.
+- **Analysis history:** past batches can be reopened, failed rows retried, and batches deleted together with their data.
+- **Background processing:** batches run in a separate worker with checkpointing, leases and automatic retries with backoff.
+- **Failed-review recovery:** rows that exhaust retries become *needs review* and can be re-queued.
+- **Urgency safety net:** multilingual keyword signals (food poisoning, hair in food, abusive staff, wrong order) can raise urgency to *high* but never lower it.
+- **Reply guardrails:** replies may not promise refunds or compensation, or claim an action was taken. Unar never posts replies.
+- **Review explorer:** full-text search plus combinable filters by date, platform, language, rating, category, urgency, sentiment and status.
+- **Workspace isolation:** anonymous per-browser workspaces (httpOnly cookie); other workspaces' IDs return 404.
+- **Configurable AI providers:**
+  - deterministic demo provider (offline, free);
+  - OpenAI `gpt-4o-mini`;
+  - Google Gemini (optional).
+
+  Live calls are capped by a worst-case cost ceiling.
+- **Interactive demo mode:** a one-click synthetic dataset that is always labelled as demo results.
+- **Typed API:** OpenAPI schema, interactive docs, and a generated TypeScript client.
+- **Privacy defaults:** no review text or secrets in logs, plus a 30-day retention purge.
+- **Product CI:** GitHub Actions runs backend, frontend and Compose checks on every push to `main` and on pull requests.
 
 ## Screenshots
 
-| Upload and validation | Urgent inbox with review drawer |
+| CSV upload and validation | Urgent inbox with review details |
 |---|---|
-| ![Upload validation with row-level exclusions](docs/images/upload-validation.png) | ![Urgent inbox with suggested reply](docs/images/urgent-inbox-drawer.png) |
+| ![Upload page listing excluded rows with row numbers and reasons, and a preview of valid rows](docs/images/upload-validation.png) | ![Urgent inbox of high-urgency reviews with the detail drawer showing an AI summary and a suggested reply](docs/images/urgent-inbox-drawer.png) |
 
 | Weekly report | Tamil interface |
 |---|---|
-| ![Weekly report with verified numbers and actions](docs/images/weekly-report.png) | ![Dashboard in Tamil](docs/images/dashboard-tamil.png) |
+| ![Weekly report with verified numbers, complaint themes, praises and three actions citing review IDs](docs/images/weekly-report.png) | ![Analytics dashboard displayed in Tamil](docs/images/dashboard-tamil.png) |
 
-![Analysis history](docs/images/history.png)
+![Analysis history listing past batches with status, mode and actions](docs/images/history.png)
 
 All screenshots use synthetic data.
 
@@ -105,18 +155,16 @@ Summaries and suggested replies are written in English.
 
 | Layer | Technology |
 |---|---|
-| Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, Radix UI primitives, TanStack Query, React Router, Recharts, Motion |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, Radix UI primitives, TanStack Query and Table, React Router, Recharts, Motion |
 | Backend | Python 3.11+ (tested on 3.12), FastAPI, Pydantic v2, SQLAlchemy 2, Alembic, pandas |
-| AI | LangChain (LCEL), `langchain-openai` (OpenAI `gpt-4o-mini`), optional `langchain-google-genai` (Gemini), deterministic fixture provider |
+| AI | LangChain (LCEL), `langchain-openai` (OpenAI `gpt-4o-mini`), optional `langchain-google-genai` (Gemini), deterministic demo provider |
 | Database | PostgreSQL 16 (SQLite is used only by the backend unit tests) |
-| Infrastructure | Docker Compose, nginx (serves the built SPA and proxies `/api`), GitHub Actions CI |
-| Testing | pytest, Vitest, Testing Library, Playwright with axe-core accessibility checks, ruff, mypy, ESLint |
+| Infrastructure | Docker Compose, nginx (serves the built SPA and proxies `/api`), GitHub Actions |
+| Testing | pytest, Vitest, Testing Library, Playwright with axe-core, ruff, mypy, ESLint |
 
-Exact versions are locked in [`backend/requirements.lock`](backend/requirements.lock) and [`frontend/package-lock.json`](frontend/package-lock.json).
+## Architecture
 
-## System architecture
-
-Unar is a modular monolith: one API, one resumable worker, one database and one single-page app. The worker can run as its own process (Docker Compose) or as a thread inside the API for single-command local development (`UNAR_INLINE_WORKER=true`).
+Unar is a modular monolith: one API, one resumable worker, one database and one single-page app.
 
 ```mermaid
 flowchart LR
@@ -126,16 +174,16 @@ flowchart LR
     K[Worker<br/>python -m app.worker] <--> D
     K -->|chain 1: classify reviews| P{AI provider}
     A -->|chain 2: weekly insights| P
-    P --> F[Fixture provider<br/>demo, offline, free]
+    P --> F[Demo provider<br/>offline, free]
     P --> O[OpenAI gpt-4o-mini<br/>live, opt-in]
     P --> G[Google Gemini<br/>live, optional]
 ```
 
-In development, the Vite dev server takes nginx's place and proxies `/api` to the API on port 8000.
+In development, the Vite dev server takes nginx's place, and the worker can run inside the API process (`UNAR_INLINE_WORKER=true`).
 
-Details: [architecture overview](docs/architecture/overview.md) · [product brief](docs/product/brief.md) · [design system](design/design-system.md).
+More detail: [architecture overview](docs/architecture/overview.md) (decisions, data flow, permissions) · [product brief](docs/product/brief.md) · [design system](design/design-system.md).
 
-## AI analysis workflow
+## AI processing workflow
 
 ```mermaid
 sequenceDiagram
@@ -149,23 +197,30 @@ sequenceDiagram
     UI->>API: POST /analyses {upload_id}
     API->>DB: create job + one pending result per row
     API-->>UI: 202 Accepted
-    loop batches of 20 rows (max 5 concurrent calls)
+    loop batches of 20 rows, up to 5 concurrent calls
         WK->>DB: claim rows (FOR UPDATE SKIP LOCKED + lease)
         WK->>AI: chain 1: classify (review text delimited as untrusted data)
         AI-->>WK: structured ReviewAnalysis
-        WK->>WK: validate schema, guardrails, urgency safety net
-        WK->>DB: commit each row (or needs_review after retries)
+        WK->>WK: schema check, guardrails, urgency safety net
+        WK->>DB: commit each row, or needs_review after retries
     end
     UI->>API: GET /analyses/{id}/report?week_start=…
     API->>API: pandas computes every number
-    API->>AI: chain 2: themes + actions referencing review IDs only
+    API->>AI: chain 2: themes + actions citing review IDs only
     API->>API: reject unknown IDs and invented numbers
     API-->>UI: verified numbers + grounded prose
 ```
 
-- **Chain 1, review classification** ([`backend/app/ai/classify.py`](backend/app/ai/classify.py)): a prompt template feeds a structured-output model, and the result is checked by a Pydantic schema plus guardrails (one English sentence for the summary; no refund promises or claimed actions in replies). Each attempt times out after 30 s. Rate limits, timeouts and malformed output get up to 2 retries with exponential backoff; after that the row is marked `needs_review` and can be retried from History.
-- **Chain 2, weekly insights** ([`backend/app/ai/insights.py`](backend/app/ai/insights.py)): pandas selects the week's analysed rows and builds compact items (ID, sentiment, category, urgency, summary), chunked at most 80 per call. The model returns themes and actions that reference review IDs; the counts shown beside them are computed by the app from those IDs.
-- **Prompt-injection defence:** review text is wrapped in delimiters and declared untrusted, the model has no tools, and review IDs are never taken from model output.
+**Chain 1, classification** ([`classify.py`](backend/app/ai/classify.py))
+- Runs `ChatPromptTemplate | structured model` over each batch with `.batch()` and `max_concurrency` (default 5).
+- Each attempt times out after 30 s, and failures get 2 retries with exponential backoff.
+
+**Chain 2, weekly insights** ([`insights.py`](backend/app/ai/insights.py))
+- Works on compact items (ID, sentiment, category, urgency, summary), at most 80 per call, and merges the chunks.
+
+**Prompt-injection defence**
+- Review text is delimited and declared untrusted, and the model has no tools.
+- Review IDs are never taken from model output.
 
 ## Project structure
 
@@ -173,196 +228,136 @@ sequenceDiagram
 unar-customer-feedback-analyzer/
 ├── backend/                 FastAPI application
 │   ├── app/
-│   │   ├── ai/              LangChain chains, prompts, providers, guardrails, fixture classifier
+│   │   ├── ai/              LangChain chains, prompts, providers, guardrails, demo classifier
 │   │   ├── auth/            anonymous session cookie and workspace resolution
 │   │   ├── models/          SQLAlchemy ORM models
 │   │   ├── routers/         /api/v1 routes
 │   │   ├── schemas/         Pydantic request/response models
-│   │   ├── services/        CSV validation, analyses, processing, dashboard, reports, export, retention
+│   │   ├── services/        CSV validation, processing, dashboard, reports, export, retention
 │   │   ├── config.py        settings from environment / backend/.env
 │   │   ├── main.py          application factory
 │   │   └── worker.py        background worker entry point
 │   ├── alembic/             database migrations
 │   ├── scripts/             export_openapi.py
 │   ├── tests/               pytest suite
-│   ├── .env.example         configuration template
-│   ├── requirements.txt     direct dependencies
-│   ├── requirements.lock    pinned runtime dependencies
-│   └── requirements-dev.txt lint/type/coverage tooling
-├── frontend/                React + Vite single-page app
-│   ├── src/
-│   │   ├── api/             typed client generated from contracts/openapi.json
-│   │   ├── components/      app shell and UI primitives
-│   │   ├── features/        dashboard, upload, reviews, urgent, reports, history, entry
-│   │   ├── i18n/            English and Tamil strings
-│   │   └── creative/        motion presets with reduced-motion fallback
-│   └── playwright.config.ts end-to-end test configuration
+│   └── requirements*.txt / requirements.lock
+├── frontend/                React + Vite single-page app (src/api, components, features, i18n)
 ├── contracts/               API contract (api.md) and generated OpenAPI schema
 ├── design/                  design system, tokens and brand mark
-├── docs/                    architecture, product brief, setup, API, deployment, images
+├── docs/                    setup, configuration, testing, API, deployment, architecture, product, images
 ├── infra/                   Dockerfiles, docker-compose.yml, nginx.conf, dev.ps1, RUNBOOK.md
 ├── samples/                 synthetic review CSVs and their generator
 ├── tests/product/           Playwright journeys and the AI evaluation script
-└── .github/workflows/       CI (product.yml)
+└── .github/workflows/       product CI
 ```
 
-## Getting started
+## Detailed installation
 
-### Prerequisites
+**Prerequisites:** Python 3.11+ (3.12 recommended), Node.js 20+ with npm (CI uses Node 24), PostgreSQL 16 (easiest through Docker), and Git.
 
-- **Python 3.11+** (3.12 recommended)
-- **Node.js 20+** (CI uses Node 24) and npm
-- **PostgreSQL 16**: easiest through **Docker Desktop**, or any local PostgreSQL 16 server
-- Git
-
-### 1. Clone
-
-```bash
-git clone https://github.com/vigneshnanu90/unar-customer-feedback-analyzer.git
-cd unar-customer-feedback-analyzer
-```
-
-### Option A: one command on Windows
-
-[`infra/dev.ps1`](infra/dev.ps1) starts PostgreSQL in Docker, installs dependencies, creates `backend/.env` from the example if it is missing, applies migrations, and opens the API (with the inline worker) and the Vite dev server in two windows.
+**Windows, one command.** [`infra/dev.ps1`](infra/dev.ps1) starts PostgreSQL in Docker, installs dependencies, creates `backend/.env` from the example, runs migrations, and opens the API (with the inline worker) and the Vite dev server:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File infra\dev.ps1
-# Port 5432 already taken by another PostgreSQL?
-powershell -ExecutionPolicy Bypass -File infra\dev.ps1 -DbPort 55433
-# Later runs, without reinstalling dependencies:
-powershell -ExecutionPolicy Bypass -File infra\dev.ps1 -SkipInstall
+powershell -ExecutionPolicy Bypass -File infra\dev.ps1               # add -DbPort 55433 if 5432 is taken
+powershell -ExecutionPolicy Bypass -File infra\dev.ps1 -SkipInstall  # later runs
 ```
 
-Open **http://localhost:5173**. API docs are at **http://localhost:8000/docs**.
+Then open http://localhost:5173 (API docs at http://localhost:8000/docs).
 
-### Option B: step by step (any OS)
-
-**Database setup.** Start PostgreSQL 16 from the Compose file:
+**Any OS, step by step:**
 
 ```bash
-docker compose -f infra/docker-compose.yml up -d db
-```
+docker compose -f infra/docker-compose.yml up -d db       # PostgreSQL only
 
-This creates database `unar`, user `unar` and password `unar-local-only` on `127.0.0.1:5432`. Set `UNAR_DB_PORT=55433` beforehand to use a different host port. To use your own server instead, create a database and point `DATABASE_URL` at it.
-
-**Backend:**
-
-```bash
 cd backend
 python -m venv .venv
 # Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
 pip install -r requirements.lock
-cp .env.example .env              # Windows: copy .env.example .env
-python -m alembic upgrade head    # create the schema
+cp .env.example .env                                      # Windows: copy .env.example .env
+python -m alembic upgrade head
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
-```
 
-**Background worker.** With `UNAR_INLINE_WORKER=true` (the default in `.env.example`), the worker runs inside the API process and nothing else is needed. To run it as a separate process, set `UNAR_INLINE_WORKER=false` and start:
-
-```bash
-cd backend
-python -m app.worker
-```
-
-**Frontend** (in a new terminal):
-
-```bash
+# in a second terminal
 cd frontend
 npm ci
-npm run dev        # http://localhost:5173, proxies /api to http://127.0.0.1:8000
+npm run dev                                               # http://localhost:5173
 ```
 
-Set `UNAR_API_URL` to point the dev proxy at a different API address. More detail, including ports and platform notes, is in [docs/setup.md](docs/setup.md).
+With `UNAR_INLINE_WORKER=true` (set in `.env.example`), the worker runs inside the API. To run it separately, set it to `false` and start `python -m app.worker` from `backend/`. Ports, platform notes and verification steps are in [docs/setup.md](docs/setup.md).
 
-## Environment variables
+### Dependency files
 
-Backend settings are read from the process environment and from `backend/.env` (git-ignored). Copy [`backend/.env.example`](backend/.env.example) to start.
+| File | Purpose | Used by |
+|---|---|---|
+| [`backend/requirements.txt`](backend/requirements.txt) | Direct dependencies with minimum versions (runtime plus `pytest` and `httpx`); the source the lock is resolved from | Editing dependencies |
+| [`backend/requirements.lock`](backend/requirements.lock) | Fully pinned resolution of `requirements.txt` for reproducible installs | Dockerfile, `dev.ps1`, CI, manual setup |
+| [`backend/requirements-dev.txt`](backend/requirements-dev.txt) | Lint, type-check and coverage tools (ruff, mypy, pytest-cov, coverage) | CI and local quality checks |
+| [`frontend/package-lock.json`](frontend/package-lock.json) | Pinned Node dependencies; install with `npm ci` | Dockerfile, `dev.ps1`, CI |
+
+| Task | Command |
+|---|---|
+| Run the backend | `pip install -r requirements.lock` |
+| Run backend tests and checks | `pip install -r requirements.lock -r requirements-dev.txt` |
+| Frontend development | `npm ci`, then `npm run dev` |
+| Production frontend build | `npm ci`, then `npm run build` (output in `frontend/dist`) |
+
+## Configuration
+
+Backend settings come from environment variables and `backend/.env` (git-ignored); copy [`backend/.env.example`](backend/.env.example) to start. The most important settings:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `DATABASE_URL` | `postgresql+psycopg://unar:unar@localhost:5432/unar` | SQLAlchemy URL (`.env.example` uses the Compose password `unar-local-only`) |
-| `UNAR_FRONTEND_ORIGIN` | `http://localhost:5173` | Allowed CORS origin |
-| `UNAR_COOKIE_SECURE` | `false` | Set `true` when served over HTTPS |
-| `UNAR_INLINE_WORKER` | `false` (`true` in `.env.example`) | Run the worker inside the API process |
-| `UNAR_WORKER_POLL_SECONDS` | `1` | Worker polling interval |
-| `UNAR_RETENTION_DAYS` / `UNAR_SESSION_DAYS` | `30` / `30` | Data purge and session lifetime |
-| `UNAR_MAX_UPLOAD_BYTES` / `UNAR_MAX_UPLOAD_ROWS` | `2097152` / `2000` | Upload limits |
-| `UNAR_SAMPLES_DIR` / `UNAR_DEMO_DATASET` | `samples/` / `unar-synthetic-200.csv` | Dataset used by **Try demo** |
-| `UNAR_AI_PROVIDER` | `fixture` | `fixture`, `openai` or `gemini` |
+| `DATABASE_URL` | `postgresql+psycopg://unar:unar@localhost:5432/unar` | Database connection |
+| `UNAR_AI_PROVIDER` | `fixture` | `fixture` (demo), `openai` or `gemini` |
 | `UNAR_LIVE_AI_ENABLED` | `false` | Must be `true` for any live provider |
-| `OPENAI_API_KEY` | — | OpenAI key (secret) |
-| `UNAR_OPENAI_MODEL` | `gpt-4o-mini` | OpenAI model |
-| `UNAR_OPENAI_BASE_URL` | — | Optional alternative endpoint (for example a data-residency URL) |
-| `GOOGLE_API_KEY`, `UNAR_GEMINI_MODEL`, `UNAR_GEMINI_REGION` | — | Optional Gemini provider |
-| `UNAR_AI_INPUT_USD_PER_MTOK` / `UNAR_AI_OUTPUT_USD_PER_MTOK` | `0` | Model list prices in USD per million tokens (required for live mode) |
-| `UNAR_AI_MAX_COST_USD` | `0.05` | Ceiling per model invocation, retries included |
-| `UNAR_AI_MAX_OUTPUT_TOKENS` | `800` | Output token allowance |
-| `UNAR_AI_TEMPERATURE` | `0` | Blank omits the parameter |
-| `UNAR_AI_BATCH_SIZE` / `UNAR_AI_MAX_CONCURRENCY` | `20` / `5` | Worker batch size and parallel calls |
-| `UNAR_AI_TIMEOUT_SECONDS` / `UNAR_AI_MAX_RETRIES` / `UNAR_AI_BACKOFF_SECONDS` | `30` / `2` / `1` | Per-attempt timeout and retry policy |
-| `UNAR_LEASE_SECONDS` | `120` | How long a worker holds a claimed row |
+| `OPENAI_API_KEY` / `UNAR_OPENAI_MODEL` | — / `gpt-4o-mini` | OpenAI credentials and model |
+| `UNAR_AI_MAX_COST_USD` | `0.05` | Worst-case cost ceiling per model invocation, retries included |
+| `UNAR_INLINE_WORKER` | `false` (`true` in `.env.example`) | Run the worker inside the API process |
 
-Never commit real keys. `.env` files are git-ignored and excluded from Docker build contexts.
-
-## Running with Docker Compose
-
-Run the full stack (database, migrations, API, worker and nginx-served frontend):
-
-```bash
-docker compose -f infra/docker-compose.yml up --build -d
-```
-
-| Service | Role | Host address |
-|---|---|---|
-| `db` | PostgreSQL 16, volume `unar-db` | `127.0.0.1:5432` (`UNAR_DB_PORT`) |
-| `migrate` | one-off `alembic upgrade head` | — |
-| `api` | FastAPI on uvicorn, health-checked | http://localhost:8000 (`UNAR_API_PORT`) |
-| `worker` | `python -m app.worker` | — |
-| `web` | nginx serving the SPA and proxying `/api` | **http://localhost:8080** (`UNAR_WEB_PORT`) |
-
-Ports bind to `127.0.0.1` only. Compose reads the AI variables from your shell or from `infra/.env` (git-ignored); see [docs/deployment.md](docs/deployment.md). Stop with `docker compose -f infra/docker-compose.yml down` (add `-v` to delete the database volume). Health checks, backups, logs and incident handling are covered in the [operations runbook](infra/RUNBOOK.md).
+Every setting, with defaults and Docker Compose notes: [docs/configuration.md](docs/configuration.md).
 
 ## Demo mode
 
-Click **Try demo** on the start page. Unar loads [`samples/unar-synthetic-200.csv`](samples/unar-synthetic-200.csv) (200 synthetic reviews) and analyses it with the **fixture provider**: deterministic keyword rules for English, Tamil and Tanglish. Demo mode:
+Click **Try demo** on the start page. Unar loads [`samples/unar-synthetic-200.csv`](samples/unar-synthetic-200.csv) and analyses it with the **demo (fixture) provider**: deterministic keyword rules for English, Tamil and Tanglish.
 
-- works offline, needs no API key and costs nothing;
-- is always used for **Try demo**, even when live AI is enabled;
-- is clearly labelled "Demo · fixture results, not live AI" throughout the interface.
+- **No API key is needed**; it works offline and costs nothing.
+- **Try demo** always uses the demo provider, even when live AI is enabled.
+- Results are labelled "Demo · fixture results, not live AI" throughout the interface.
 
-With the default configuration (`UNAR_AI_PROVIDER=fixture`), uploaded CSVs are analysed in demo mode too.
+With the default configuration, uploaded CSVs are also analysed by the demo provider. It is designed for demonstrations, not as a substitute for a live model.
 
-## Live AI provider configuration
+## Live AI configuration
 
-Live analysis is **off by default**. It sends review text to the provider and incurs usage charges, so enable it only after accepting the provider's data terms and pricing.
-
-In `backend/.env` (or in `infra/.env` / your shell for Docker Compose):
+Live analysis is **off by default**. It sends review text to the provider and incurs usage charges.
 
 ```dotenv
+# backend/.env (or infra/.env / your shell for Docker Compose)
 UNAR_AI_PROVIDER=openai
 UNAR_LIVE_AI_ENABLED=true
 OPENAI_API_KEY=<your key>
 UNAR_OPENAI_MODEL=gpt-4o-mini
-# Check current prices on OpenAI's pricing page; they drive the cost ceiling.
-UNAR_AI_INPUT_USD_PER_MTOK=0.15
+UNAR_AI_INPUT_USD_PER_MTOK=0.15     # check current prices on OpenAI's pricing page
 UNAR_AI_OUTPUT_USD_PER_MTOK=0.60
 UNAR_AI_MAX_COST_USD=0.05
 ```
 
-Restart the API and worker. `GET /api/v1/sessions/me` then reports `ai_mode: live` and `ai_provider: openai:gpt-4o-mini`, and the interface shows a **Live AI** badge.
+After restarting the API and worker, the interface shows a **Live AI** badge and `GET /api/v1/sessions/me` reports `ai_mode: live`.
 
-- If any required setting is missing, starting an analysis returns `503 live_ai_disabled` and lists what is missing; nothing is sent.
-- Every invocation is priced worst-case before sending (every character counted as a token, plus the full output allowance, times every allowed retry). Calls above `UNAR_AI_MAX_COST_USD` are refused; the review is marked `needs_review` with error `cost_ceiling` and is not retried.
-- SDK retries are disabled; Unar retries at most `UNAR_AI_MAX_RETRIES` times.
-- **Gemini:** set `UNAR_AI_PROVIDER=gemini`, `GOOGLE_API_KEY`, `UNAR_GEMINI_MODEL`, `UNAR_GEMINI_REGION` and that model's prices.
-- **Roll back:** set `UNAR_LIVE_AI_ENABLED=false` (or `UNAR_AI_PROVIDER=fixture`) and restart.
+**Safeguards**
+- **Missing settings:** starting an analysis returns `503 live_ai_disabled` and lists what is missing.
+- **Cost ceiling:** every call is priced worst-case before sending. Calls above the ceiling are refused with `cost_ceiling` and are not retried.
 
-Set a monthly budget limit in your provider's console as a second safety net.
+**Other options**
+- **Gemini:** set `UNAR_AI_PROVIDER=gemini`, plus `GOOGLE_API_KEY`, `UNAR_GEMINI_MODEL`, `UNAR_GEMINI_REGION` and that model's prices.
+- **Roll back:** set `UNAR_LIVE_AI_ENABLED=false` and restart.
 
-## Sample CSV input
+More in the [operations runbook](infra/RUNBOOK.md#enabling-live-ai-openai-gpt-4o-mini-gemini-optional).
 
-Required header (column order free, case-insensitive; extra columns are ignored and reported):
+## CSV input and analysis output
+
+**Input:** a header `review_id,date,platform,rating,review_text` (order free, case-insensitive; extra columns are reported and ignored).
+- `date` is `YYYY-MM-DD`, `rating` is an integer from 1 to 5, and text can be up to 5,000 characters.
+- Files can be up to 2 MB and 2,000 rows.
 
 ```csv
 review_id,date,platform,rating,review_text
@@ -371,24 +366,19 @@ UNR-20-0005,2026-12-14,Zomato,3,"Food was okay, nothing special. The biryani was
 UNR-20-0010,2026-12-17,Swiggy,1,தவறான ஆர்டர் வந்தது.
 ```
 
-- `date` uses `YYYY-MM-DD`; `rating` is an integer from 1 to 5; `review_text` can be up to 5,000 characters.
-- Quoted commas and newlines are allowed; UTF-8 with or without BOM.
+**Sample files** in [`samples/`](samples/), all synthetic:
 
-Bundled synthetic files in [`samples/`](samples/):
-
-| File | Contents |
+| File | Use |
 |---|---|
-| `unar-synthetic-20.csv` | 20 mixed-language reviews: a quick first test |
-| `unar-manual-30.csv` | 30 hand-written reviews for manual testing |
-| `unar-synthetic-200.csv` | 200 reviews (the demo dataset) |
-| `unar-synthetic-500.csv` | 500 reviews for volume testing |
-| `invalid-*.csv` | Files that exercise validation: empty, missing columns, not UTF-8, all rows invalid, mixed valid/invalid |
+| `unar-synthetic-20.csv` | Quick first test |
+| `unar-manual-30.csv` | Hand-written manual test set |
+| `unar-synthetic-200.csv` | Demo dataset |
+| `unar-synthetic-500.csv` | Volume testing |
+| `invalid-*.csv` | Validation edge cases |
 
-Regenerate the synthetic sets deterministically with `python samples/generate_samples.py`. All bundled reviews are invented.
+Regenerate the synthetic sets with `python samples/generate_samples.py`.
 
-## Expected analysis output
-
-Each analysed review gets six fields. Example from the demo (fixture) provider for `Staff romba rude ah pesunanga, thittinaanga.` (1★):
+**Output per review:** example from the demo provider for `Staff romba rude ah pesunanga, thittinaanga.` (1★):
 
 ```json
 {
@@ -401,110 +391,69 @@ Each analysed review gets six fields. Example from the demo (fixture) provider f
 }
 ```
 
-| Field | Values |
-|---|---|
-| `sentiment` | `positive`, `neutral`, `negative` |
-| `category` | `food_quality`, `delivery`, `price`, `staff`, `packaging`, `app` |
-| `urgency` | `high`, `medium`, `low` |
-| `language` | `English`, `Tamil`, `Tanglish` |
-| `summary` | One English sentence |
-| `suggested_reply` | Polite draft for a human to review; never promises refunds |
-
-The **CSV export** contains `review_id, date, platform, rating, review_text, sentiment, category, urgency, language, summary, suggested_reply, status`.
-
-The **weekly report** combines verified numbers (review count, mean rating, sentiment shares, high-urgency open count, negative reviews by topic) with AI-written complaint themes, praises and three actions, each listing its supporting review IDs. If the model output fails validation, the report shows the verified numbers with the notice "Insights could not be generated and verified. The numbers are still exact." instead of unverified prose.
+The **CSV export** adds `sentiment, category, urgency, language, summary, suggested_reply, status` to the original columns. The **weekly report** combines verified numbers with AI-written themes and actions that cite review IDs. If the AI output fails validation, the report shows the numbers with the notice "Insights could not be generated and verified. The numbers are still exact."
 
 ## API documentation
 
-With the API running:
+- Interactive docs: http://localhost:8000/docs · OpenAPI JSON: http://localhost:8000/openapi.json
+- Contract, conventions and error codes: [`contracts/api.md`](contracts/api.md) · committed schema: [`contracts/openapi.json`](contracts/openapi.json)
+- `curl` walkthrough from upload to export: [docs/api.md](docs/api.md)
 
-- Interactive docs (Swagger UI): http://localhost:8000/docs
-- OpenAPI JSON: http://localhost:8000/openapi.json
-- Committed schema: [`contracts/openapi.json`](contracts/openapi.json), regenerated with `python backend/scripts/export_openapi.py`; the frontend's typed client is generated from it with `npm run gen:api`
-- Contract, conventions and error codes: [`contracts/api.md`](contracts/api.md)
-- Walkthrough with `curl` examples: [docs/api.md](docs/api.md)
+All routes are under `/api/v1` and use the `unar_session` cookie created by `POST /api/v1/sessions`. Health probes: `GET /health/live` and `GET /health/ready`.
 
-All routes live under `/api/v1` and require the `unar_session` cookie created by `POST /api/v1/sessions`. Health probes: `GET /health/live` and `GET /health/ready`.
+## Testing and evaluation
 
-## Testing
+| Category | What it covers | Command |
+|---|---|---|
+| Backend tests | API, validation, processing, retries, isolation, dashboard and report maths, export, AI chains with scripted providers | `cd backend && python -m pytest tests -q --cov=app` |
+| Frontend tests and checks | Components, filters, i18n, motion; TypeScript; ESLint; production build | `cd frontend && npm test && npm run typecheck && npm run lint && npm run build` |
+| Browser end-to-end | 9 user journeys on desktop and mobile with axe accessibility checks | `cd frontend && npx playwright test` |
+| Demo-provider evaluation | Labelled English, Tamil, Tanglish, injection and guardrail cases (offline, free) | `python tests/product/ai_eval.py` |
+| Live AI evaluation | The same golden set against the configured live model (**paid**, asks for confirmation) | `python tests/product/ai_eval.py --live` |
 
-**Backend** (SQLite by default; set `UNAR_TEST_DATABASE_URL` to a PostgreSQL URL to run against PostgreSQL, as CI does):
+No automated test calls a paid provider. Human-reviewed multilingual evaluation has not been done yet. Prerequisites, database settings and what each layer does and does not prove are in [docs/testing.md](docs/testing.md).
 
-```bash
-cd backend
-pip install -r requirements.lock -r requirements-dev.txt
-python -m pytest tests -q --cov=app --cov-fail-under=80
-python -m ruff check app tests scripts alembic
-python -m mypy app --ignore-missing-imports
-```
+The [product CI workflow](.github/workflows/product.yml) runs the backend suite on PostgreSQL, plus migrations, lint, type checks, the frontend checks and Compose validation, on every push to `main` and on pull requests.
 
-The tests never call a paid AI provider: they force the fixture provider and ignore `backend/.env`.
+## Deployment
 
-**Frontend:**
-
-```bash
-cd frontend
-npm ci
-npm run typecheck
-npm run lint
-npm test
-npm run build
-```
-
-**End-to-end** (Playwright, 9 journeys × desktop and mobile, including axe WCAG 2.2 AA checks). Requires the backend virtual environment in `backend/.venv`, a PostgreSQL database and Microsoft Edge (the config uses the `msedge` channel):
-
-```bash
-cd frontend
-# default database: postgresql+psycopg://unar:unar@localhost:55432/unar_e2e
-UNAR_E2E_DATABASE_URL=postgresql+psycopg://user:pass@localhost:5432/unar_e2e npx playwright test
-```
-
-Playwright starts its own API (port 8010) and Vite server (port 5174) with live AI off.
-
-**AI evaluation**, a labelled multilingual golden set (English, Tamil, Tanglish, prompt-injection and guardrail cases):
-
-```bash
-backend/.venv/bin/python tests/product/ai_eval.py          # Windows: backend\.venv\Scripts\python
-```
-
-This scores the free fixture classifier and writes `reports/quality/ai-evaluation.md`. The `--live` flag evaluates the configured live provider: it makes **paid** calls and asks for confirmation after printing the worst-case cost.
-
-**CI:** [`.github/workflows/product.yml`](.github/workflows/product.yml) runs the backend checks against a PostgreSQL service (lint, types, migrations up and down, tests with coverage), the frontend checks and Compose validation on every push to `main` and on pull requests. It never deploys.
+Unar ships a Docker Compose stack for local or self-managed hosting; no hosted instance is provided. See [docs/deployment.md](docs/deployment.md) for images, configuration and hardening before exposing it beyond localhost, and the [operations runbook](infra/RUNBOOK.md) for health checks, backups, incidents and rollback.
 
 ## Troubleshooting
 
 | Problem | Fix |
 |---|---|
-| Port 5432 is already in use | Run `infra\dev.ps1 -DbPort 55433`, or set `UNAR_DB_PORT=55433` before `docker compose up` and update `DATABASE_URL`. |
-| `/health/ready` returns 503 | The database is unreachable. Start it (`docker compose -f infra/docker-compose.yml up -d db`) and check `DATABASE_URL`. |
-| Starting an analysis returns `503 live_ai_disabled` | Live AI is selected but not fully configured. The response lists the missing settings; either complete them or set `UNAR_AI_PROVIDER=fixture`. |
-| A job stays in `running` | No worker is running. Set `UNAR_INLINE_WORKER=true` for the API or start `python -m app.worker`. Rows held by a crashed worker resume after the 120 s lease. |
-| Many reviews marked `needs_review` | Provider rate limits or timeouts. Wait, then use **Retry failed rows** (progress banner or History); consider lowering `UNAR_AI_MAX_CONCURRENCY`. `cost_ceiling` means an invocation exceeded `UNAR_AI_MAX_COST_USD`. |
-| Upload rejected with `invalid_csv` | Check the header names, UTF-8 encoding, and that the file has data rows. The error lists each problem. |
-| Frontend shows network errors in dev | Make sure the API listens on 8000, or set `UNAR_API_URL` before `npm run dev`. |
-| Cookies not kept over plain HTTP | Keep `UNAR_COOKIE_SECURE=false` locally; set it to `true` only behind HTTPS. |
+| A port is already in use | Set `UNAR_DB_PORT`, `UNAR_API_PORT` or `UNAR_WEB_PORT` before `docker compose up`, or run `infra\dev.ps1 -DbPort 55433`. |
+| `/health/ready` returns 503 | The database is unreachable. Start it and check `DATABASE_URL`. |
+| Analysis returns `503 live_ai_disabled` | Live AI is selected but incomplete. The response lists the missing settings, or set `UNAR_AI_PROVIDER=fixture`. |
+| A job stays `running` | No worker is running. Set `UNAR_INLINE_WORKER=true` or start `python -m app.worker`. Rows held by a crashed worker resume after the 120 s lease. |
+| Many reviews are `needs_review` | Provider rate limits, timeouts or `cost_ceiling`. Use **Retry failed rows**, or lower `UNAR_AI_MAX_CONCURRENCY`. |
+| Upload rejected with `invalid_csv` | Check header names, UTF-8 encoding and that the file has data rows; the error lists each problem. |
+| Frontend shows network errors in dev | Make sure the API is on port 8000, or set `UNAR_API_URL` before `npm run dev`. |
 | PowerShell blocks `dev.ps1` | Run it with `powershell -ExecutionPolicy Bypass -File infra\dev.ps1`. |
 
 ## Known limitations
 
-- **No user accounts.** Each browser gets an anonymous workspace via a session cookie. There is no sign-in, sharing or role management.
-- **CSV import only.** No direct integration with Google, Zomato, Swiggy or Amazon; replies are drafted but never posted.
+- **No user accounts.** Each browser gets an anonymous workspace; there is no sign-in, sharing or roles.
+- **CSV import only.** There are no platform integrations, and replies are drafted, never posted.
 - **English output.** Summaries and replies are in English, even for Tamil reviews.
 - **Tamil interface strings** are machine-drafted and await native-speaker review.
-- **The fixture classifier** is rule-based and intended for demos; it is not a substitute for a live model.
-- **Live model quality** has been evaluated only on a small synthetic golden set, not on real customer data, and outputs have not had bilingual human review.
-- **Retention** is fixed at 30 days by default and purges data permanently.
-- **Single-week reports;** no cross-week trends. No PDF export.
-- **End-to-end tests** assume Microsoft Edge is installed locally.
-- **No hosted deployment** is provided; the Compose stack is intended for local or self-managed use.
+- **The demo provider** is rule-based and intended for demonstrations.
+- **Live-model quality** has been evaluated only on a small synthetic set, with no bilingual human review of outputs.
+- **Excel compatibility** of the export is tested automatically, not by opening it in Microsoft Excel.
+- **Retention** defaults to 30 days and purges data permanently.
+- **End-to-end tests** expect Microsoft Edge to be installed.
+- **No hosted deployment** is provided.
 
-## Future improvements
+## Roadmap
 
-- Sign-in and multi-user workspaces with roles
-- Direct import from review platforms
-- Replies in the reviewer's language (Tamil and Tanglish)
-- Cross-week trend analysis and PDF reports
-- Native-speaker review of the Tamil interface
-- Larger human-reviewed evaluation of live model output across languages
-- Configurable retention and data export per workspace
-- A production deployment guide with HTTPS, managed PostgreSQL and monitoring
+Planned enhancements; none of these are implemented yet:
+
+- Week-over-week comparison with trend indicators
+- Suggested replies in the reviewer's original language
+- Automated weekly email report every Monday
+- Aspect-based sentiment analysis
+- PDF report export
+- Conversational analytics over reviews
+- Larger, human-reviewed multilingual evaluation datasets
+- Team workspaces with sign-in and roles
