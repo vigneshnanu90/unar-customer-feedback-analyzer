@@ -45,11 +45,17 @@ def test_scenario_texts_never_overlap_the_evaluation_set():
     assert held and not (held & scenario)
 
 
+def _content(path: Path) -> bytes:
+    # Git stores the CSVs with LF and checks them out with CRLF on Windows (core.autocrlf), while the generator
+    # always writes CRLF. Compare the bytes with line endings normalised; any other difference still fails.
+    return path.read_bytes().replace(b"\r\n", b"\n")
+
+
 def test_generator_is_reproducible(tmp_path):
-    before = {name: (SAMPLES / f).read_bytes() for name, f in FILES.items()}
+    before = {name: _content(SAMPLES / f) for name, f in FILES.items()}
     subprocess.run([sys.executable, str(SAMPLES / "generate_scenario.py"), "--out", str(tmp_path)], check=True,
                    capture_output=True)
-    assert {name: (tmp_path / f).read_bytes() for name, f in FILES.items()} == before
+    assert {name: _content(tmp_path / f) for name, f in FILES.items()} == before
 
 
 def test_two_weeks_tells_the_story(client_a):
