@@ -4,7 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ActiveAnalysisProvider } from "@/components/ActiveAnalysis";
 import { AppShell } from "@/components/AppShell";
 import { useSession } from "@/api/hooks";
-import { ErrorState } from "@/components/States";
+import { ErrorState, Loading } from "@/components/States";
 import { ToastProvider } from "@/components/ui/toast";
 import { Skeleton } from "@/components/ui/skeleton";
 import { I18nProvider } from "@/i18n/i18n";
@@ -29,11 +29,11 @@ const HistoryPage = lazy(() => import("@/features/history/HistoryPage").then((m)
 
 function RouteFallback() {
   return (
-    <div className="space-y-4" aria-busy="true">
+    <Loading className="space-y-4">
       <Skeleton className="h-8 w-48" />
       <Skeleton className="h-28 w-full" />
       <Skeleton className="h-64 w-full" />
-    </div>
+    </Loading>
   );
 }
 

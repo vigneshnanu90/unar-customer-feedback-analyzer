@@ -6,10 +6,11 @@ export const ROOT = path.resolve(__dirname, "../../..");
 export const SAMPLES = path.join(ROOT, "samples");
 const SHOTS = path.join(ROOT, "reports/quality/screenshots");
 
-/** Start the labelled demo from the entry page and wait until the fixture worker has finished. */
+/** Load the 200-review demo set from the entry page and wait until the demo analysis has finished. */
 export async function startDemo(page: Page): Promise<void> {
   await page.goto("/");
-  await page.getByRole("button", { name: "Try demo" }).click();
+  await page.getByRole("combobox", { name: "Demo scenarios" }).selectOption("standard");
+  await page.getByRole("button", { name: "Load scenario" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
   // Wait on the server's status (the banner can be "hidden" simply because it has not rendered yet).
   const id = await page.evaluate(() => window.localStorage.getItem("unar.analysis"));

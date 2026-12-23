@@ -12,7 +12,7 @@ Conventions
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
@@ -255,8 +255,13 @@ def fingerprint(payload: dict[str, Any]) -> str:
 
 def build_comparison(db: Session, workspace_id: str, *, mode: CompareMode = "latest", week: date | None = None,
                      against: date | None = None, analysis_id: str | None = None,
-                     now: datetime | None = None) -> dict[str, Any]:
+                     now: datetime | None = None, only: dict[str, list[str]] | None = None) -> dict[str, Any]:
+    """`only` narrows both weeks to the same reviews, e.g. {"platform": ["Swiggy"]}: a filtered comparison
+    compares like with like (Ask Unar keeps the filters a question names)."""
     pool = load_pool(db, workspace_id, analysis_id)
+    for column, values in (only or {}).items():
+        if values:
+            pool = replace(pool, frame=pool.frame[pool.frame[column].isin(values)])
     current, previous = resolve_weeks(mode, pool.frame, week, against, now)
     cur, prev = _week(pool, current), _week(pool, previous)
     categories, verdict = _category_movement(cur, prev)

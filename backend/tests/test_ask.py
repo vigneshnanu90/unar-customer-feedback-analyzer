@@ -116,3 +116,63 @@ def test_validation_and_rate_limit(client_a, monkeypatch):
     codes = [client_a.post("/api/v1/ask", json={"question": "How is sentiment?"}).status_code for _ in range(3)]
     assert codes == [200, 200, 429]
     ask_svc._calls.clear()
+
+
+# ---- calendar weeks (India time) and filters kept in comparisons ------------------------------------------------
+# The two-week demo holds reviews for the weeks of 7 Dec and 14 Dec 2026.
+
+def ask(client, question):
+    return client.post("/api/v1/ask", json={"question": question}).json()
+
+
+@pytest.mark.parametrize(("today", "question", "week", "fallback"), [
+    (date(2026, 12, 23), "What are the top complaints last week?", "2026-12-14", False),  # calendar last week
+    (date(2026, 12, 16), "What are the top complaints this week?", "2026-12-14", False),  # calendar this week
+    (date(2026, 12, 16), "What are the top complaints last week?", "2026-12-07", False),
+    (date(2026, 12, 23), "What are the top complaints this week?", "2026-12-14", True),   # no reviews yet: said so
+    (date(2027, 1, 20), "What are the top complaints last week?", "2026-12-07", True),    # stale data: said so
+    (date(2026, 12, 23), "What are the top complaints in the week of 9 Dec?", "2026-12-07", False),
+])
+def test_weeks_are_calendar_weeks_counted_from_today(client_a, scenario, monkeypatch, today, question, week, fallback):
+    monkeypatch.setattr(ask_svc, "today_in_india", lambda: today)
+    body = ask(client_a, question)
+    assert body["status"] == "answered", body
+    assert body["drilldown"]["week_start"] == week
+    assert ("latest week with reviews" in body["period"]) == fallback
+
+
+def test_day_month_without_a_year_never_means_the_future():
+    assert parse("complaints on 28 Dec", date(2027, 1, 3)).week_date == date(2026, 12, 28)
+    assert parse("complaints on 2 Jan", date(2027, 1, 3)).week_date == date(2027, 1, 2)
+
+
+def test_week_comparison_follows_the_week_named(client_a, scenario, monkeypatch):
+    monkeypatch.setattr(ask_svc, "today_in_india", lambda: date(2026, 12, 21))
+    body = ask(client_a, "Compare last week with the week before")
+    assert body["intent"] == "week_comparison" and body["status"] == "answered"
+    cmp = client_a.get("/api/v1/compare", params={"mode": "custom", "week": "2026-12-14",
+                                                  "against": "2026-12-07"}).json()
+    neg = next(m for m in cmp["metrics"] if m["id"] == "negative_rate")
+    assert facts(body)["metric:negative_rate"]["value"] == neg["current"]
+
+
+def test_week_comparison_keeps_the_platform_named(client_a, scenario, db):
+    whole = facts(ask(client_a, "How did this week compare with last week?"))
+    body = ask(client_a, "How did Swiggy do this week compared with last week?")
+    assert body["intent"] == "week_comparison" and body["status"] == "answered"
+    assert "Swiggy only" in body["period"]
+    assert body["drilldown"]["platform"] == ["Swiggy"]
+    # Recompute the Swiggy-only negative share for the latest week straight from the stored rows.
+    week = (date(2026, 12, 14), date(2026, 12, 20))
+    rows = [r for r in db.query(ReviewResult).all()
+            if r.platform == "Swiggy" and r.state == "done" and week[0] <= r.review_date <= week[1]]
+    expected = round(100.0 * sum(r.sentiment == "negative" for r in rows) / len(rows), 1)
+    assert facts(body)["metric:negative_rate"]["value"] == expected
+    assert facts(body)["metric:high_count"]["value"] <= whole["metric:high_count"]["value"]
+    assert all(r["platform"] == "Swiggy" for r in body["reviews"])
+
+
+def test_topic_comparison_reports_no_topic_verdict(client_a, scenario):
+    body = ask(client_a, "How did delivery complaints change this week compared with last week?")
+    assert body["intent"] == "week_comparison" and body["drilldown"]["category"] == ["delivery"]
+    assert not any(fid.startswith("verdict:") for fid in facts(body))  # one topic: "most improved" is meaningless

@@ -35,7 +35,7 @@ test.describe("PR4-1 week-over-week comparison", () => {
     await expect(table.getByText(/Improved|Worse|No real change/).first()).toBeVisible();
 
     await page.getByRole("button", { name: "Explain the changes" }).click();
-    const note = page.getByText(/Wording by fixture \(demo\)/);
+    const note = page.getByText(/Worded by Unar's built-in demo rules/);
     await expect(note).toBeVisible();
     await shot(page, testInfo, "compare");
     await expectAccessible(page, testInfo, "compare");
@@ -151,6 +151,28 @@ test.describe("PR4-6 Ask Unar", () => {
     await page.getByRole("link", { name: /Open matching reviews/ }).first().click();
     await expect(page).toHaveURL(/\/reviews\?scope=all/);
     await expect(page).not.toHaveURL(/[?&]q=/);
+  });
+});
+
+test.describe("PR5 main demo and filtered comparison questions", () => {
+  test("the start page's main button opens the two-week comparison; Ask keeps the platform it was asked about", async ({ page }, testInfo) => {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Explore the two-week demo" }).click();
+    await expect(page).toHaveURL(/\/compare$/, { timeout: 60_000 });
+    const id = await page.evaluate(() => window.localStorage.getItem("unar.analysis"));
+    await expect
+      .poll(async () => (await (await page.request.get(`/api/v1/analyses/${id}/status`)).json()).status, { timeout: 60_000 })
+      .toBe("completed");
+    await page.goto("/ask");
+    await page.getByLabel("Your question").fill("How did Swiggy do this week compared with last week?");
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await expect(page.getByText(/Swiggy only/).first()).toBeVisible(); // period line (repeated in the details)
+    await expect(page.getByText("Verified figures")).toBeVisible();
+    await page.getByText("How this was worked out").click();
+    await expect(page.getByText(/Worded by Unar's built-in demo rules/)).toBeVisible();
+    await expectAccessible(page, testInfo, "ask-filtered-comparison");
+    const link = page.getByRole("link", { name: /Open matching reviews/ });
+    await expect(link).toHaveAttribute("href", /platform=Swiggy/);
   });
 });
 

@@ -5,7 +5,7 @@ import { exportUrl, type Analysis } from "@/api/client";
 import { useDeleteAnalysis, useRetryFailed } from "@/api/hooks";
 import { useActiveAnalysis } from "@/components/ActiveAnalysis";
 import { AnalysisStatusBadge, ModeBadge } from "@/components/StatusBadges";
-import { EmptyState, ErrorState, PageHeader } from "@/components/States";
+import { EmptyState, ErrorState, PageHeader, Loading } from "@/components/States";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -56,10 +56,10 @@ export function HistoryPage() {
     <>
       <PageHeader title={t("history.title")} />
       {loading ? (
-        <div className="flex flex-col gap-2" aria-busy="true">
+        <Loading className="flex flex-col gap-2">
           <Skeleton className="h-16" />
           <Skeleton className="h-16" />
-        </div>
+        </Loading>
       ) : analyses.length === 0 ? (
         <EmptyState title={t("history.empty")}>
           <Button asChild>

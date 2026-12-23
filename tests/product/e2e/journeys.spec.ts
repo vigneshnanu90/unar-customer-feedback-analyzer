@@ -6,7 +6,7 @@ import { expectAccessible, SAMPLES, shot, startDemo } from "./helpers";
 test.describe("AC-4 dashboard reconciles persisted rows (labelled demo)", () => {
   test("demo is labelled, completes, and charts drill into filtered reviews", async ({ page }, testInfo) => {
     await startDemo(page);
-    await expect(page.getByText("Demo · fixture results, not live AI").or(page.getByText("Demo data")).locator("visible=true").first()).toBeVisible();
+    await expect(page.getByText("Demo · sample analysis, not live AI").or(page.getByText("Demo data")).locator("visible=true").first()).toBeVisible();
     await expect(page.getByText("Live AI", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Sentiment", { exact: true }).first()).toBeVisible();
     await shot(page, testInfo, "dashboard");

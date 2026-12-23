@@ -6,7 +6,7 @@ import { useStartDemo } from "@/api/hooks";
 import { useActiveAnalysis } from "@/components/ActiveAnalysis";
 import { BrandMark } from "@/components/BrandMark";
 import { AnalysisStatusBadge, ModeBadge } from "@/components/StatusBadges";
-import { ErrorState } from "@/components/States";
+import { ErrorState, Loading } from "@/components/States";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select } from "@/components/ui/input";
@@ -15,7 +15,7 @@ import { FadeIn } from "@/creative/motion";
 import { useI18n } from "@/i18n/i18n";
 import type { MessageKey } from "@/i18n/strings";
 
-const DATASETS: DemoDataset[] = ["two_weeks", "previous_week", "current_week", "quick", "multi_aspect", "tamil_tanglish", "urgent"];
+const DATASETS: DemoDataset[] = ["standard", "two_weeks", "previous_week", "current_week", "quick", "multi_aspect", "tamil_tanglish", "urgent"];
 
 export function EntryPage() {
   const { t, formatDate } = useI18n();
@@ -23,7 +23,7 @@ export function EntryPage() {
   const { analyses, loading, select } = useActiveAnalysis();
   const demo = useStartDemo();
 
-  const [dataset, setDataset] = useState<DemoDataset>("two_weeks");
+  const [dataset, setDataset] = useState<DemoDataset>("standard");
   const startScenario = () =>
     demo.mutate(dataset, {
       onSuccess: (a) => {
@@ -31,11 +31,12 @@ export function EntryPage() {
         navigate(dataset === "two_weeks" ? "/compare" : "/dashboard");
       },
     });
+  // The two-week story is the main demo: it shows a week-over-week change, then Ask Unar explains it.
   const startDemo = () =>
-    demo.mutate(undefined, {
+    demo.mutate("two_weeks", {
       onSuccess: (a) => {
         select(a.id);
-        navigate("/dashboard");
+        navigate("/compare");
       },
     });
 
@@ -120,10 +121,10 @@ export function EntryPage() {
           {t("entry.recent")}
         </h2>
         {loading ? (
-          <div className="flex flex-col gap-2">
+          <Loading className="flex flex-col gap-2">
             <Skeleton className="h-14" />
             <Skeleton className="h-14" />
-          </div>
+          </Loading>
         ) : analyses.length === 0 ? (
           <p className="text-sm text-muted">{t("history.empty")}</p>
         ) : (

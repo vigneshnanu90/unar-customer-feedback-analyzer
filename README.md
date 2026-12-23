@@ -52,7 +52,7 @@ The first run builds the images. Then:
 
 1. **Check readiness:** `docker compose -f infra/docker-compose.yml ps` should show `api` as *healthy* and `migrate` as *exited (0)*. You can also open http://localhost:8000/health/ready, which returns `{"status":"ok","database":"ok"}`.
 2. **Open the app** at **http://localhost:8080**. API docs are at http://localhost:8000/docs.
-3. **Try the demo:** click **Try demo** to analyse 200 synthetic reviews, or upload `samples/unar-synthetic-20.csv` from **Upload CSV**.
+3. **Try the demo:** click **Explore the two-week demo** to see a week-over-week change and ask Unar about it, or upload `samples/unar-buildathon-demo.csv` from **Upload CSV**. The [five-minute demo guide](docs/demo-guide.md) walks through both.
 4. **Stop:** `docker compose -f infra/docker-compose.yml down`. Your data stays in the `unar-db` volume.
 
 If port 5432, 8000 or 8080 is already in use, set `UNAR_DB_PORT`, `UNAR_API_PORT` or `UNAR_WEB_PORT` before `up` (see [Deployment](docs/deployment.md#configuration)). For hot-reload development, see [Detailed installation](#detailed-installation).
@@ -137,7 +137,7 @@ Also added in this release: [aspect-based sentiment](docs/ai-insights.md#aspect-
 - **Analysis history:** past batches can be reopened, failed rows retried, and batches deleted together with their data.
 - **Background processing:** batches run in a separate worker with checkpointing, leases and automatic retries with backoff.
 - **Failed-review recovery:** rows that exhaust retries become *needs review* and can be re-queued.
-- **Urgency safety net:** multilingual keyword signals (food poisoning, hair in food, abusive staff, wrong order) can raise urgency to *high* but never lower it.
+- **Urgency safety net:** multilingual policy signals in English, Tamil and Tanglish (illness and allergy, foreign objects, spoiled food, hygiene, tampered parcels, wrong or undelivered orders, abuse, refund and legal escalation) can raise urgency to *high* but never lower it. On the held-out evaluation split they catch 77% of HIGH cases with no false alarms ([evaluation](docs/ai-evaluation.md)).
 - **Reply guardrails:** replies may not promise refunds or compensation, or claim an action was taken. Unar never posts replies.
 - **Review explorer:** full-text search plus combinable filters by date, platform, language, rating, category, urgency, sentiment and status.
 - **Workspace isolation:** anonymous per-browser workspaces (httpOnly cookie); other workspaces' IDs return 404.
@@ -359,12 +359,13 @@ Every setting, with defaults and Docker Compose notes: [docs/configuration.md](d
 
 ## Demo mode
 
-Click **Try demo** on the start page. Unar loads [`samples/unar-synthetic-200.csv`](samples/unar-synthetic-200.csv) and analyses it with the **demo (fixture) provider**: deterministic keyword rules for English, Tamil and Tanglish.
+Click **Explore the two-week demo** on the start page. Unar loads invented reviews for 7–20 Dec 2026, in which delivery improves and packaging complaints rise, and opens the week comparison. They are analysed by the **built-in demo analyser**, deterministic policy rules for English, Tamil and Tanglish (called the `fixture` provider in configuration and code).
 
 - **No API key is needed**; it works offline and costs nothing.
-- **Try demo** always uses the demo provider, even when live AI is enabled.
-- Results are labelled "Demo · fixture results, not live AI" throughout the interface.
-- **Demo scenarios** on the start page load invented two-week stories, for example "delivery improves, packaging complaints rise", for trying comparisons, aspects, Tamil and Tanglish replies and the urgent inbox ([list](docs/ai-insights.md#demo-scenarios)).
+- The demo always uses the demo analyser, even when live AI is enabled.
+- Results are labelled "Demo · sample analysis, not live AI" throughout the interface.
+- **Demo scenarios** on the start page load the other sets, for example 200 mixed reviews, Tamil and Tanglish reviews or urgent complaints, for trying aspects, replies and the urgent inbox ([list](docs/ai-insights.md#demo-scenarios)).
+- [`samples/unar-buildathon-demo.csv`](samples/unar-buildathon-demo.csv) has 36 reviews to upload live during a demonstration. They are not part of any evaluation set. See the [five-minute demo guide](docs/demo-guide.md).
 
 With the default configuration, uploaded CSVs are also analysed by the demo provider. It is designed for demonstrations, not as a substitute for a live model.
 

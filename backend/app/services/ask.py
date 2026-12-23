@@ -138,8 +138,11 @@ def parse(question: str, today: date | None = None) -> Parsed:
         if found:
             p.week, p.week_date = "date", date(int(found[1]), int(found[2]), int(found[3]))
         elif dm:
-            year = (today or today_in_india()).year
-            p.week, p.week_date = "date", date(year, MONTHS[dm[2][:3]], int(dm[1]))
+            ref = today or today_in_india()
+            asked = date(ref.year, MONTHS[dm[2][:3]], int(dm[1]))
+            if asked > ref:  # "28 Dec" asked in January means the December just gone, not a future date
+                asked = date(ref.year - 1, asked.month, asked.day)
+            p.week, p.week_date = "date", asked
     except ValueError:
         pass
     p.platforms = [v for k, v in PLATFORMS.items() if _has(q, k)]
@@ -187,21 +190,33 @@ def _fact(fid: str, label: str, value: float | int | None, display: str, say: st
     return {"id": fid, "label": label, "value": value, "display": display, "say": say}
 
 
+def _has_reviews(frame: pd.DataFrame, start: date) -> bool:
+    return bool(((frame["review_date"] >= start) & (frame["review_date"] <= start + timedelta(days=6))).any())
+
+
 def _window(p: Parsed, frame: pd.DataFrame) -> tuple[date | None, date | None, str]:
+    """The Monday–Sunday week (India time) a question is about. "This week" and "last week" are calendar weeks
+    counted from today; when the calendar week has no reviews (an old upload or the demo data), the answer uses
+    the nearest week that has them and the period label says so, never silently another week."""
     if p.week == "all" or frame.empty:
         return None, None, "all reviews"
     latest = week_start_for(max(frame["review_date"].dropna()))
-    if p.week == "this":
-        start = week_start_for(today_in_india())
-        if not ((frame["review_date"] >= start) & (frame["review_date"] <= start + timedelta(days=6))).any():
-            return latest, latest + timedelta(days=6), f"latest week with reviews, {latest:%d %b %Y} (none yet " \
-                                                       "this week)"
-    elif p.week == "date" and p.week_date:
+    this_week = week_start_for(today_in_india())
+    label = ""
+    if p.week == "date" and p.week_date:
         start = week_start_for(p.week_date)
+    elif p.week == "this":
+        start = this_week
+        if not _has_reviews(frame, start):
+            start, label = latest, f"latest week with reviews, {latest:%d %b %Y} (none yet this week)"
+    elif p.week == "last":
+        start = this_week - timedelta(days=7)
+        if not _has_reviews(frame, start) and latest < start:
+            start = latest - timedelta(days=7)
+            label = f"week of {start:%d %b %Y}, the week before the latest week with reviews (none last week)"
     else:
-        start = latest - timedelta(days=7) if p.week == "last" else latest
-    end = start + timedelta(days=6)
-    return start, end, f"week of {start:%d %b %Y}"
+        start = latest
+    return start, start + timedelta(days=6), label or f"week of {start:%d %b %Y}"
 
 
 def _scoped(frame: pd.DataFrame, p: Parsed) -> pd.DataFrame:
@@ -343,11 +358,16 @@ def execute(db: Session, workspace_id: str, p: Parsed, analysis_id: str | None) 
             review_filters = {"aspect": [rows[0]["category"]], "aspect_sentiment": ["negative"]}
 
     elif intent == "week_comparison":
-        cmp = build_comparison(db, workspace_id, mode="custom" if p.week == "date" and p.week_date else "latest",
-                               week=week_start_for(p.week_date) if p.week_date else None,
-                               against=week_start_for(p.week_date) - timedelta(days=7) if p.week_date else None,
-                               analysis_id=analysis_id)
-        period = f"{cmp['current']['label']} vs {cmp['previous']['label']}"
+        # The week the question names (calendar rules in _window) against the week before it, narrowed to the
+        # platforms, languages and topics the question names so both weeks hold the same kind of reviews.
+        only = {"platform": p.platforms, "language": p.languages, "category": p.categories}
+        dates = pool.frame["review_date"].dropna()
+        current = start or week_start_for(max(dates) if len(dates) else today_in_india())
+        cmp = build_comparison(db, workspace_id, mode="custom", week=current, against=current - timedelta(days=7),
+                               analysis_id=analysis_id, only=only)
+        review_filters = {k: v for k, v in only.items() if v}
+        scope = ", ".join([*p.platforms, *p.languages, *(CATEGORY_LABEL[c] for c in p.categories)])
+        period = f"{cmp['current']['label']} vs {cmp['previous']['label']}" + (f" ({scope} only)" if scope else "")
         start = cmp["current"]["week_start"]
         if cmp["current"]["uploaded"] == 0 or cmp["previous"]["uploaded"] == 0:
             return {"status": "no_data", "period": period, "facts": [], "filters": {}, "modes": pool.modes,
@@ -358,7 +378,9 @@ def execute(db: Session, workspace_id: str, p: Parsed, analysis_id: str | None) 
             change = "–" if m["change"] is None else f"{m['change']:+}{unit}"
             facts.append(_fact(f"metric:{mid}", m["label"], m["current"], f"{m['current']} ({change})",
                                f"{m['label']} {m['assessment'].replace('_', ' ')}."))
-        v = cmp["category_verdict"]
+        # One topic in scope: "most improved topic" would be meaningless, so no verdict.
+        no_verdict: dict[str, Any] = {"most_improved": None, "most_deteriorated": None}
+        v: dict[str, Any] = no_verdict if p.categories else cmp["category_verdict"]
         for key, label in (("most_improved", "Most improved"), ("most_deteriorated", "Most deteriorated")):
             if v[key]:
                 row = next(r for r in cmp["categories"] if r["key"] == v[key])

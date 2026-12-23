@@ -2,6 +2,7 @@ import { ArrowRight } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAspectSummary, useCompare } from "@/api/hooks";
 import { Card } from "@/components/ui/card";
+import { Loading } from "@/components/States";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DeltaBadge, formatMetricValue, metricLabel } from "@/features/compare/delta";
 import { useI18n } from "@/i18n/i18n";
@@ -16,7 +17,12 @@ export function CompareStrip({ analysisId }: { analysisId: string }) {
   const cmp = useCompare({ mode: "latest", analysis_id: analysisId });
   const c = cmp.data;
   if (cmp.isError) return null;
-  if (!c) return <Skeleton className="h-28" />;
+  if (!c)
+    return (
+      <Loading>
+        <Skeleton className="h-28" />
+      </Loading>
+    );
   const metrics = c.metrics.filter((m) => SHOWN.includes(m.id));
   const range = (w: typeof c.current) => `${formatDate(w.week_start, { day: "numeric", month: "short" })}–${formatDate(w.week_end, { day: "numeric", month: "short" })}`;
   return (

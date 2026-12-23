@@ -26,6 +26,9 @@ python -m mypy app --ignore-missing-imports
 | [`test_reviews.py`](../backend/tests/test_reviews.py) | Filters and search, urgent inbox, resolution, Excel-safe export |
 | [`test_dashboard_reports.py`](../backend/tests/test_dashboard_reports.py) | pandas metrics reconciled with stored rows, weekly report numbers and references |
 | [`test_isolation.py`](../backend/tests/test_isolation.py) | Workspace isolation (404 for foreign IDs) |
+| [`test_signals.py`](../backend/tests/test_signals.py) | HIGH-urgency policy signals in three languages, look-alikes that must not raise urgency, escalation topic, summaries, negation, Tanglish detection |
+| [`test_eval_integrity.py`](../backend/tests/test_eval_integrity.py) | Challenge set frozen by checksum and balanced; no shared text between evaluation sets, samples and the demonstration CSV; no evaluation review copied into the classifier |
+| [`test_ask.py`](../backend/tests/test_ask.py) | Ask Unar intents, verified figures, digit-free wording, read-only; calendar weeks counted from today (India time) with labelled fallback; platform and topic filters kept in week comparisons |
 | [`test_data_models.py`](../backend/tests/test_data_models.py), [`test_contract.py`](../backend/tests/test_contract.py) | Migrations versus models, uniqueness and workspace-scoped purge, retention; agreement of the API with `contracts/openapi.json` and the generated client |
 
 Migrations can be checked against PostgreSQL with `python -m alembic upgrade head` followed by `python -m alembic downgrade base`; CI runs both.
@@ -43,8 +46,9 @@ npm run build       # production build
 
 ## B. Demo-provider evaluation (offline)
 
-[`tests/product/ai_eval.py`](../tests/product/ai_eval.py) runs the application's own classification pipeline over two sets:
+[`tests/product/ai_eval.py`](../tests/product/ai_eval.py) runs the application's own classification pipeline over three sets:
 - a 304-review synthetic multilingual benchmark (English, Tamil and Tanglish; dev and held-out splits; provisional labels);
+- a 60-case challenge set, frozen before the PR #5 rule changes and reported separately;
 - the 40-case legacy regression set.
 
 It scores each metric separately and per language, and checks the guardrails against unsafe model outputs. The dataset, label policy, metrics and current baseline are in [docs/ai-evaluation.md](ai-evaluation.md).
@@ -60,10 +64,15 @@ backend/.venv/bin/python tests/product/ai_eval.py      # Windows: backend\.venv\
 ## C. Live AI evaluation (paid, opt-in)
 
 ```bash
+backend/.venv/bin/python tests/product/ai_eval.py --live --dry-run   # free: readiness, call count, worst-case cost
 backend/.venv/bin/python tests/product/ai_eval.py --live
 ```
 
-This runs the same benchmark and legacy set through the provider configured in `backend/.env`. Only the hard gates apply to live runs.
+`--dry-run` stops before the first request. It builds every real prompt to price it, reports what is missing from the
+configuration without printing any key, writes `reports/quality/ai-evaluation-live-dry-run.md`, and creates no
+provider client.
+
+The paid run sends the benchmark, challenge and legacy sets through the provider configured in `backend/.env`. Only the hard gates apply to live runs.
 
 - It prints the worst-case cost and asks for confirmation (`--yes` skips the prompt).
 - It writes `reports/quality/ai-evaluation-live.md`.

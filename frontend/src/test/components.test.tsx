@@ -2,6 +2,8 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { Loading } from "@/components/States";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ModeBadge, SentimentBadge, TriageBadge, UrgencyBadge } from "@/components/StatusBadges";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/sheet";
@@ -25,13 +27,32 @@ describe("status badges", () => {
 
   it("label demo results as demo, never as live AI", () => {
     wrap(<ModeBadge mode="demo" />);
-    expect(screen.getByText("Demo · fixture results, not live AI")).toBeInTheDocument();
+    expect(screen.getByText("Demo · sample analysis, not live AI")).toBeInTheDocument();
     expect(screen.queryByText("Live AI")).not.toBeInTheDocument();
   });
 
   it("render Tamil labels when the locale is Tamil", () => {
     wrap(<SentimentBadge value="positive" />, "ta");
     expect(screen.getByText(/[\u0B80-\u0BFF]/)).toBeInTheDocument();
+  });
+});
+
+describe("loading placeholders", () => {
+  it("are announced as a status with a text label, and the skeletons inside are hidden", () => {
+    const { container } = wrap(
+      <Loading>
+        <Skeleton className="h-8" />
+      </Loading>,
+    );
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Loading…");
+    expect(status).not.toHaveAttribute("aria-label"); // a name comes from the text, not an aria-label on a div
+    expect(container.querySelector(".skeleton")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("speak Tamil in the Tamil interface", () => {
+    wrap(<Loading />, "ta");
+    expect(screen.getByRole("status")).toHaveTextContent("ஏற்றுகிறது…");
   });
 });
 
