@@ -177,7 +177,7 @@ export function UploadPage() {
                   <CardDescription>{t("upload.excludedHelp")}</CardDescription>
                 </div>
               </CardHeader>
-              <CardContent className="overflow-x-auto" tabIndex={0} role="region" aria-label={t("upload.excluded")}>
+              <CardContent className="relative overflow-x-auto" tabIndex={0} role="region" aria-label={t("upload.excluded")}>
                 <table className="w-full text-left text-sm">
                   <thead className="text-xs text-muted">
                     <tr>
@@ -224,7 +224,7 @@ function PreviewTable({ upload }: { upload: Upload }) {
       <CardHeader>
         <CardTitle>{t("upload.preview")}</CardTitle>
       </CardHeader>
-      <CardContent className="overflow-x-auto" tabIndex={0} role="region" aria-label={t("upload.preview")}>
+      <CardContent className="relative overflow-x-auto" tabIndex={0} role="region" aria-label={t("upload.preview")}>
         <table className="w-full min-w-[640px] text-left text-sm">
           <thead className="text-xs text-muted">
             <tr>

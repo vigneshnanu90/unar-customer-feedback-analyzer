@@ -122,18 +122,25 @@ export function useReview(reviewId: string | undefined) {
   });
 }
 
-export function useDashboard(id: string | undefined, from?: string, to?: string, poll = false) {
+/** Key and fetcher shared by useDashboard and the startup prefetch, so both always address the same cache entry. */
+export function dashboardQuery(id: string, from = "", to = "") {
+  return {
+    queryKey: keys.dashboard(id, from, to),
+    queryFn: async (): Promise<Dashboard> =>
+      unwrap(
+        await api.GET("/api/v1/analyses/{analysis_id}/dashboard", {
+          params: { path: { analysis_id: id }, query: { date_from: from || undefined, date_to: to || undefined } },
+        }),
+      ),
+  };
+}
+
+export function useDashboard(id: string | undefined, from = "", to = "", poll = false) {
   return useQuery<Dashboard>({
-    queryKey: keys.dashboard(id ?? "", from, to),
+    ...dashboardQuery(id ?? "", from, to),
     enabled: !!id,
     placeholderData: keepPreviousData,
     refetchInterval: poll ? 2500 : false,
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/v1/analyses/{analysis_id}/dashboard", {
-          params: { path: { analysis_id: id ?? "" }, query: { date_from: from || undefined, date_to: to || undefined } },
-        }),
-      ),
   });
 }
 
@@ -146,8 +153,22 @@ export function useWeeks(id: string | undefined) {
   });
 }
 
+/** Insights still being produced: poll the report until it reaches a terminal state. */
+export const insightsInFlight = (status: Report["status"] | undefined) => status === "pending" || status === "processing";
+
+/**
+ * Report polling interval while insights are queued or running: 2 s for the first few checks, then backing off to
+ * 10 s. Returns false (stop) once the report is terminal; React Query also stops when the page unmounts and pauses
+ * while the tab is hidden.
+ */
+export function reportPollInterval(status: Report["status"] | undefined, polls: number): number | false {
+  if (!insightsInFlight(status)) return false;
+  return Math.min(10_000, 2_000 * 1.5 ** Math.max(0, polls - 3));
+}
+
 export function useReport(id: string | undefined, weekStart: string | undefined) {
   return useQuery<Report>({
+    // The week is part of the key, so a late response for a previously selected week can never replace this one.
     queryKey: keys.report(id ?? "", weekStart),
     enabled: !!id && !!weekStart,
     queryFn: async () =>
@@ -156,6 +177,22 @@ export function useReport(id: string | undefined, weekStart: string | undefined)
           params: { path: { analysis_id: id ?? "" }, query: { week_start: weekStart } },
         }),
       ),
+    refetchInterval: (q) => reportPollInterval(q.state.data?.status, q.state.dataUpdateCount),
+    retry: (count, err) => ![401, 404].includes((err as { status?: number }).status ?? 0) && count < 2,
+  });
+}
+
+/** Queue AI insights for a week (idempotent on the server); the response replaces the cached report. */
+export function useRequestInsights(id: string | undefined) {
+  const qc = useQueryClient();
+  return useMutation<Report, Error, string>({
+    mutationFn: async (weekStart) =>
+      unwrap(
+        await api.POST("/api/v1/analyses/{analysis_id}/report/insights", {
+          params: { path: { analysis_id: id ?? "" }, query: { week_start: weekStart } },
+        }),
+      ),
+    onSuccess: (report, weekStart) => qc.setQueryData(keys.report(id ?? "", weekStart), report),
   });
 }
 

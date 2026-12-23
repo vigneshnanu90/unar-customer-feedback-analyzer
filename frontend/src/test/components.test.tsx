@@ -57,7 +57,8 @@ describe("review drawer (Sheet)", () => {
     expect(dialog).toBeInTheDocument();
     await user.keyboard("{Escape}");
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(trigger).toHaveFocus();
+    // Radix restores focus in onCloseAutoFocus, which runs in the task after the dialog unmounts.
+    await vi.waitFor(() => expect(trigger).toHaveFocus());
   });
 });
 

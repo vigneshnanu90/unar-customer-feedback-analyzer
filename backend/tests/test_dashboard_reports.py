@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 
 from app.models import ReviewResult
-from tests.helpers import failing_provider, new_analysis, run_all, run_batch
+from tests.helpers import failing_provider, new_analysis, ready_report, run_all, run_batch
 
 
 def rows(db, analysis_id):
@@ -71,7 +71,7 @@ def test_weekly_report_numbers_and_references_verified(client_a, db):
     run_all()
     weeks = client_a.get(f"/api/v1/analyses/{analysis_id}/weeks").json()
     assert [w["week_start"] for w in weeks] == ["2026-12-14", "2026-12-07"]
-    report = client_a.get(f"/api/v1/analyses/{analysis_id}/report", params={"week_start": "2026-12-07"}).json()
+    report = ready_report(client_a, analysis_id, "2026-12-07")
     assert report["status"] == "ready" and report["timezone"] == "Asia/Kolkata" and report["mode"] == "demo"
     assert (report["week_start"], report["week_end"]) == ("2026-12-07", "2026-12-13")
 
@@ -125,7 +125,7 @@ def test_report_insufficient_data_for_empty_week(client_a):
 def test_report_prose_is_cached_across_triage_but_numbers_refresh(client_a):
     analysis_id = new_analysis(client_a)
     run_all()
-    first = client_a.get(f"/api/v1/analyses/{analysis_id}/report").json()
+    first = ready_report(client_a, analysis_id)
     high = client_a.get(f"/api/v1/analyses/{analysis_id}/reviews", params={"urgency": "high"}).json()["items"][0]
     client_a.patch(f"/api/v1/reviews/{high['id']}", json={"status": "resolved"})
     second = client_a.get(f"/api/v1/analyses/{analysis_id}/report").json()
@@ -137,7 +137,7 @@ def test_report_prose_is_cached_across_triage_but_numbers_refresh(client_a):
 
 def test_report_ai_failure_still_shows_verified_numbers(client_a, monkeypatch):
     from app.ai import providers
-    from app.services import reports
+    from app.services import report_jobs
 
     analysis_id = new_analysis(client_a)
     run_all()
@@ -149,9 +149,9 @@ def test_report_ai_failure_still_shows_verified_numbers(client_a, monkeypatch):
                                                          "review_ids": ["FAKE-1"]}], "praises": [], "actions": []})
         return providers.Provider("fixture", "demo", bad, bad)
 
-    monkeypatch.setattr(reports, "provider_for", broken)
+    monkeypatch.setattr(report_jobs, "provider_for", broken)
     monkeypatch.setattr("app.ai.insights.get_settings",
                         lambda: providers.Settings(UNAR_AI_BACKOFF_SECONDS=0, UNAR_AI_TIMEOUT_SECONDS=2))
-    report = client_a.get(f"/api/v1/analyses/{analysis_id}/report").json()
+    report = ready_report(client_a, analysis_id)
     assert report["status"] == "ai_unavailable" and report["verified"]["reviews"] == 20
     assert report["complaints"] == []

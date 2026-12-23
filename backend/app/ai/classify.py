@@ -1,5 +1,6 @@
 """Chain 1: individual review classification (ChatPromptTemplate | structured model, LCEL)."""
 
+from collections.abc import Callable, Iterator
 from typing import Any
 
 from langchain_core.runnables import Runnable, RunnableLambda
@@ -44,11 +45,7 @@ def escalate_urgency(outcome: Outcome[ReviewAnalysis], review_text: str) -> Outc
     return outcome
 
 
-def classify_batch(
-    items: list[ReviewInput], provider: Provider, settings: Settings | None = None
-) -> list[Outcome[ReviewAnalysis]]:
-    """Classify one batch (≤ batch size) with bounded concurrency. Outcomes keep input order."""
-    settings = settings or get_settings()
+def _classifier(provider: Provider, settings: Settings) -> Callable[[ReviewInput], Outcome[ReviewAnalysis]]:
     chain = build_classify_chain(provider)
 
     def one(item: ReviewInput) -> Outcome[ReviewAnalysis]:
@@ -61,5 +58,40 @@ def classify_batch(
         )
         return escalate_urgency(outcome, item.review_text)
 
-    runner = RunnableLambda(one, name="classify_with_retries")
+    return one
+
+
+def classify_batch(
+    items: list[ReviewInput], provider: Provider, settings: Settings | None = None
+) -> list[Outcome[ReviewAnalysis]]:
+    """Classify one batch (≤ batch size) with bounded concurrency. Outcomes keep input order."""
+    settings = settings or get_settings()
+    runner = RunnableLambda(_classifier(provider, settings), name="classify_with_retries")
     return runner.batch(items, config={"max_concurrency": settings.ai_max_concurrency})
+
+
+def classify_stream(
+    items: list[ReviewInput],
+    provider: Provider,
+    settings: Settings | None = None,
+    should_start: Callable[[int], bool] | None = None,
+) -> Iterator[tuple[int, Outcome[ReviewAnalysis] | None]]:
+    """Yield (index, outcome) as each review finishes, with the same bounded concurrency as classify_batch.
+
+    `should_start(index)` is checked just before a review is sent to the model; when it returns False the review is
+    skipped (no model call) and yielded with outcome None. The worker uses this to stop early when it has lost
+    ownership of a row or is shutting down.
+    """
+    settings = settings or get_settings()
+    classify = _classifier(provider, settings)
+
+    def one(indexed: tuple[int, ReviewInput]) -> Outcome[ReviewAnalysis] | None:
+        index, item = indexed
+        if should_start is not None and not should_start(index):
+            return None
+        return classify(item)
+
+    runner = RunnableLambda(one, name="classify_with_retries")
+    yield from runner.batch_as_completed(
+        list(enumerate(items)), config={"max_concurrency": settings.ai_max_concurrency}
+    )

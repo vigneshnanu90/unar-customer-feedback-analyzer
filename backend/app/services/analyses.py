@@ -124,13 +124,15 @@ def create_analysis(
 
 def retry_failed(db: Session, principal: Principal, analysis_id: str) -> Analysis:
     analysis = get_analysis(db, principal, analysis_id)  # permission re-checked on every retry
+    # Lock the job row (PostgreSQL) so a concurrent retry or a worker finalizing the job cannot interleave with this.
+    db.refresh(analysis, with_for_update=True)
     if analysis.status in ACTIVE:
         raise ApiError(409, "conflict", "The analysis is still running.")
     reset = db.execute(
         update(ReviewResult)
         .where(ReviewResult.analysis_id == analysis.id, ReviewResult.workspace_id == principal.workspace_id,
                ReviewResult.state == "failed")
-        .values(state="pending", last_error=None, lease_expires_at=None, attempts=0)
+        .values(state="pending", last_error=None, lease_expires_at=None, claim_token=None, attempts=0)
     ).rowcount  # type: ignore[attr-defined]  # DML executes return CursorResult
     if not reset:
         db.rollback()

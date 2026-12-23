@@ -1,8 +1,8 @@
-import { CheckCircle2, ShieldCheck, ThumbsDown, ThumbsUp } from "lucide-react";
-import { useState } from "react";
+import { CheckCircle2, LoaderCircle, RotateCcw, ShieldCheck, ThumbsDown, ThumbsUp } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Report } from "@/api/client";
-import { useReport, useWeeks } from "@/api/hooks";
+import { useReport, useRequestInsights, useWeeks } from "@/api/hooks";
 import { useActiveAnalysis } from "@/components/ActiveAnalysis";
 import { ModeBadge } from "@/components/StatusBadges";
 import { EmptyState, ErrorState, PageHeader } from "@/components/States";
@@ -86,6 +86,45 @@ function Verified({ report }: { report: Report }) {
   );
 }
 
+const STATE_TEXT: Record<Exclude<Report["status"], "ready">, MessageKey> = {
+  not_started: "report.notStarted",
+  pending: "report.pending",
+  processing: "report.processing",
+  ai_unavailable: "report.unavailable",
+  insufficient_data: "report.insufficient",
+};
+
+/** Insight generation state, announced politely to screen readers. The verified numbers are shown regardless. */
+function InsightsState({ status, requestFailed, busy, onRetry }: {
+  status: Exclude<Report["status"], "ready">;
+  requestFailed: boolean;
+  busy: boolean;
+  onRetry: () => void;
+}) {
+  const { t } = useI18n();
+  const working = status === "not_started" || status === "pending" || status === "processing";
+  const canRetry = status === "ai_unavailable" || requestFailed;
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-busy={working && !requestFailed}
+      className="mt-6 flex flex-wrap items-center gap-3 rounded-[var(--radius-md)] bg-slate-100 p-4 text-sm text-muted"
+    >
+      {working && !requestFailed ? (
+        <LoaderCircle className="size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+      ) : null}
+      <p className="min-w-0 flex-1">{requestFailed ? t("report.requestFailed") : t(STATE_TEXT[status])}</p>
+      {canRetry ? (
+        <Button variant="secondary" size="sm" onClick={onRetry} disabled={busy}>
+          <RotateCcw aria-hidden="true" />
+          {t("common.retry")}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 export function ReportsPage() {
   const { t, formatDate, formatNumber } = useI18n();
   const { analysisId, analysis, loading } = useActiveAnalysis();
@@ -95,6 +134,18 @@ export function ReportsPage() {
   const week = weeks.data?.some((w) => w.week_start === chosenWeek) ? chosenWeek : weeks.data?.[0]?.week_start;
 
   const report = useReport(analysisId, week);
+  const requestInsights = useRequestInsights(analysisId);
+  const status = report.data?.status;
+  // Opening a week with no insights for its current data asks for them once (the server de-duplicates; this ref
+  // only avoids re-sending on every render). Failed generation is never retried automatically: the user decides.
+  const requested = useRef(new Set<string>());
+  useEffect(() => {
+    if (!analysisId || !week || status !== "not_started") return;
+    const key = `${analysisId}|${week}`;
+    if (requested.current.has(key)) return;
+    requested.current.add(key);
+    requestInsights.mutate(week);
+  }, [analysisId, week, status, requestInsights]);
 
   if (!loading && !analysisId) {
     return (
@@ -166,9 +217,12 @@ export function ReportsPage() {
             </header>
 
             {r.status !== "ready" ? (
-              <p role="status" className="mt-6 rounded-[var(--radius-md)] bg-slate-100 p-4 text-sm text-muted">
-                {r.status === "insufficient_data" ? t("report.insufficient") : t("report.unavailable")}
-              </p>
+              <InsightsState
+                status={r.status}
+                requestFailed={requestInsights.isError && requestInsights.variables === week}
+                busy={requestInsights.isPending && requestInsights.variables === week}
+                onRetry={() => week && requestInsights.mutate(week)}
+              />
             ) : (
               <div className="flex flex-col gap-10 pt-6 text-[15px] leading-relaxed">
                 <section aria-labelledby="complaints-heading">

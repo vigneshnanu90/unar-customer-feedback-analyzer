@@ -25,6 +25,14 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
+/** If the opened review left the list (e.g. resolved in the open-only inbox), continue with the first review shown. */
+function nextReviewControl(): HTMLElement | null {
+  for (const el of document.querySelectorAll<HTMLElement>("[data-review-list] [data-focus-key]")) {
+    if (el.checkVisibility?.() ?? true) return el;
+  }
+  return null;
+}
+
 export function ReviewDrawer({ reviewId, analysisId, onClose }: ReviewDrawerProps) {
   const { t, formatDate } = useI18n();
   const { notify } = useToast();
@@ -49,6 +57,8 @@ export function ReviewDrawer({ reviewId, analysisId, onClose }: ReviewDrawerProp
       title={r ? `${r.platform} · ${r.review_id}` : t("common.loading")}
       description={r ? formatDate(r.date, { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : undefined}
       closeLabel={t("common.close")}
+      returnFocusKey={reviewId}
+      fallbackFocus={nextReviewControl}
     >
       {review.isPending ? (
         <div className="flex flex-col gap-3 p-5">

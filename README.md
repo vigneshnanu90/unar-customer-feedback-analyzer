@@ -87,7 +87,7 @@ The use case defines six completion criteria. Here is how each is implemented an
 |---|---|---|---|---|
 | 1 | Processes a 200+ row CSV without crashing or timing out | A database-backed job queue with a worker that claims rows in batches of 20 (`FOR UPDATE SKIP LOCKED` plus a lease) and commits every row independently, so a crash resumes instead of restarting. Uploads accept up to 2,000 rows. See [`processing.py`](backend/app/services/processing.py). | [`test_analyses.py`](backend/tests/test_analyses.py): `test_500_rows_complete_without_duplicate_results` (500 rows, no duplicates) and `test_crash_mid_batch_resumes_unfinished_rows`. The 200-row demo dataset is processed in browser tests and in Docker Compose. | ✅ Automated, with the demo provider. Live-model throughput for 200+ rows has not been benchmarked. |
 | 2 | Every review has all 6 fields, each from the allowed list | `ReviewAnalysis` uses `Literal` enums for sentiment, category, urgency and language, plus a length-checked summary and reply ([`schemas.py`](backend/app/ai/schemas.py)). Invalid output is retried (2 retries with backoff); reviews that still fail are marked **needs review**, kept out of the analysed counts, and can be retried from the UI ([`classify.py`](backend/app/ai/classify.py), [`runtime.py`](backend/app/ai/runtime.py)). | [`test_ai_chains.py`](backend/tests/test_ai_chains.py): `test_all_outputs_valid_and_review_id_not_in_prompt`, `test_retry_recovers_after_429_and_malformed_output`, `test_retry_exhaustion_marks_needs_review`. [`test_analyses.py`](backend/tests/test_analyses.py): `test_rate_limit_timeout_and_malformed_rows_become_needs_review_then_retry`. | ✅ Automated |
-| 3 | Tamil and Tanglish reviews get a correct English summary | The prompt requires one English sentence for every language. A guardrail rejects any summary containing Tamil script, more than one sentence, or more than 40 words, and the output is retried ([`guards.py`](backend/app/ai/guards.py)). | Format checks: `test_golden_tamil_positive`, `test_golden_tanglish_extra_charge` and `test_language_detection` in [`test_ai_chains.py`](backend/tests/test_ai_chains.py). The multilingual golden set in [`ai_eval.py`](tests/product/ai_eval.py) scores the English-summary rate. | ⚠️ Partial. English, single-sentence format is checked automatically. Semantic accuracy has been checked only on a small synthetic set, without independent bilingual human review. |
+| 3 | Tamil and Tanglish reviews get a correct English summary | The prompt requires one English sentence for every language. A guardrail rejects any summary containing Tamil script or untranslated Tanglish, more than one sentence, or more than 40 words, and the output is retried ([`guards.py`](backend/app/ai/guards.py)). | Format checks: `test_golden_tamil_positive`, `test_golden_tanglish_extra_charge` and `test_language_detection` in [`test_ai_chains.py`](backend/tests/test_ai_chains.py). The 304-review multilingual benchmark in [`ai_eval.py`](tests/product/ai_eval.py) scores summary format per language ([details](docs/ai-evaluation.md)). | ⚠️ Partial. English, single-sentence format is checked automatically. Semantic accuracy has not been established: the benchmark's labels are provisional and no bilingual reviewer has scored summaries yet. |
 | 4 | Report numbers exactly match the table, calculated in pandas | All counts, percentages and means come from pandas over stored rows ([`metrics.py`](backend/app/services/metrics.py), [`dashboard.py`](backend/app/services/dashboard.py), [`reports.py`](backend/app/services/reports.py)). The model writes only themes and actions that cite review IDs, and prose with invented numbers or unknown IDs is rejected. If the AI part fails, the verified numbers are still shown. | [`test_dashboard_reports.py`](backend/tests/test_dashboard_reports.py): `test_dashboard_complete_batch_reconciles_with_rows`, `test_weekly_report_numbers_and_references_verified`, `test_report_ai_failure_still_shows_verified_numbers`. | ✅ Automated |
 | 5 | HIGH urgency filter works and the enriched CSV opens correctly in Excel | Urgent inbox and repeatable `urgency` filter ([`reviews.py`](backend/app/services/reviews.py), [`frontend/src/features/urgent`](frontend/src/features/urgent)). Export is UTF-8 with BOM, CRLF line endings and every field quoted; Tamil text is preserved; cells starting with `=`, `+`, `-`, `@`, tab or CR are prefixed with `'` (`export_csv` in [`reviews.py`](backend/app/services/reviews.py)). | [`test_reviews.py`](backend/tests/test_reviews.py): `test_high_inbox_and_resolution_never_change_urgency`, `test_combined_filters_match_manual_filtering`, `test_export_is_excel_safe_utf8_bom_with_tamil`, `test_export_preserves_tamil`. Browser tests in [`journeys.spec.ts`](tests/product/e2e/journeys.spec.ts) cover the urgent inbox and the downloaded file's BOM. | ✅ Automated. Opening the file manually in Microsoft Excel has not been verified. |
 | 6 | API key loaded from a `.env` file, never hard-coded | Settings load from environment variables and `backend/.env` via pydantic-settings, with keys held as `SecretStr` ([`config.py`](backend/app/config.py)). [`.env.example`](backend/.env.example) ships blank keys. `.env` files are git-ignored and excluded from Docker images ([`.gitignore`](.gitignore), [`.dockerignore`](.dockerignore)). | Tests strip key variables and ignore `backend/.env` ([`conftest.py`](backend/tests/conftest.py)). A repository secret scan found no keys. | ✅ Verified |
@@ -205,14 +205,19 @@ sequenceDiagram
         WK->>DB: commit each row, or needs_review after retries
     end
     UI->>API: GET /analyses/{id}/report?week_start=…
-    API->>API: pandas computes every number
-    API->>AI: chain 2: themes + actions citing review IDs only
-    API->>API: reject unknown IDs and invented numbers
-    API-->>UI: verified numbers + grounded prose
+    API->>API: pandas computes every number (read-only, no model call)
+    API-->>UI: verified numbers + insights status
+    UI->>API: POST /analyses/{id}/report/insights (202, idempotent)
+    API->>DB: queue a report job for this week's data
+    WK->>DB: claim the job (lease + claim token)
+    WK->>AI: chain 2: themes + actions citing review IDs only
+    WK->>WK: reject unknown IDs and invented numbers
+    WK->>DB: publish only if it still owns the job
+    UI->>API: poll GET until ready, then show grounded prose
 ```
 
 **Chain 1, classification** ([`classify.py`](backend/app/ai/classify.py))
-- Runs `ChatPromptTemplate | structured model` over each batch with `.batch()` and `max_concurrency` (default 5).
+- Runs `ChatPromptTemplate | structured model` over each batch with `batch_as_completed` and `max_concurrency` (default 5), saving each review as soon as it finishes.
 - Each attempt times out after 30 s, and failures get 2 retries with exponential backoff.
 
 **Chain 2, weekly insights** ([`insights.py`](backend/app/ai/insights.py))
@@ -312,6 +317,7 @@ Backend settings come from environment variables and `backend/.env` (git-ignored
 | `UNAR_LIVE_AI_ENABLED` | `false` | Must be `true` for any live provider |
 | `OPENAI_API_KEY` / `UNAR_OPENAI_MODEL` | — / `gpt-4o-mini` | OpenAI credentials and model |
 | `UNAR_AI_MAX_COST_USD` | `0.05` | Worst-case cost ceiling per model invocation, retries included |
+| `UNAR_AI_MAX_REPORT_COST_USD` | `0.25` | Worst-case cost ceiling for one weekly report's AI insights |
 | `UNAR_INLINE_WORKER` | `false` (`true` in `.env.example`) | Run the worker inside the API process |
 
 Every setting, with defaults and Docker Compose notes: [docs/configuration.md](docs/configuration.md).
@@ -407,13 +413,13 @@ All routes are under `/api/v1` and use the `unar_session` cookie created by `POS
 |---|---|---|
 | Backend tests | API, validation, processing, retries, isolation, dashboard and report maths, export, AI chains with scripted providers | `cd backend && python -m pytest tests -q --cov=app` |
 | Frontend tests and checks | Components, filters, i18n, motion; TypeScript; ESLint; production build | `cd frontend && npm test && npm run typecheck && npm run lint && npm run build` |
-| Browser end-to-end | 9 user journeys on desktop and mobile with axe accessibility checks | `cd frontend && npx playwright test` |
-| Demo-provider evaluation | Labelled English, Tamil, Tanglish, injection and guardrail cases (offline, free) | `python tests/product/ai_eval.py` |
-| Live AI evaluation | The same golden set against the configured live model (**paid**, asks for confirmation) | `python tests/product/ai_eval.py --live` |
+| Browser end-to-end | 11 user journeys on desktop and mobile, plus a 5-width responsive sweep, with axe accessibility checks | `cd frontend && npx playwright test` |
+| Demo-provider evaluation | 304-review synthetic English/Tamil/Tanglish benchmark plus guardrail cases, metrics per language ([details](docs/ai-evaluation.md); offline, free) | `python tests/product/ai_eval.py` |
+| Live AI evaluation | The same benchmark against the configured live model (**paid**, asks for confirmation; not yet run) | `python tests/product/ai_eval.py --live` |
 
 No automated test calls a paid provider. Human-reviewed multilingual evaluation has not been done yet. Prerequisites, database settings and what each layer does and does not prove are in [docs/testing.md](docs/testing.md).
 
-The [product CI workflow](.github/workflows/product.yml) runs the backend suite on PostgreSQL, plus migrations, lint, type checks, the frontend checks and Compose validation, on every push to `main` and on pull requests.
+The [product CI workflow](.github/workflows/product.yml) runs the backend suite on PostgreSQL, plus migrations, lint, type checks, the offline AI evaluation, contract consistency, the frontend checks and Compose validation, on every push to `main` and on pull requests.
 
 ## Deployment
 

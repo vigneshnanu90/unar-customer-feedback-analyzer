@@ -89,11 +89,36 @@ export interface paths {
         };
         /**
          * Weekly Report
-         * @description Weekly report for a Monday–Sunday week (India time). Numbers from pandas; prose from chain 2.
+         * @description Weekly report for a Monday–Sunday week (India time). Read-only: never calls a model.
+         *
+         *     The verified numbers are recomputed with pandas on every read. `status` says where the AI insights are:
+         *     `not_started` (request them with POST .../report/insights), `pending`, `processing`, `ready`,
+         *     `ai_unavailable` (failed: the numbers are still exact; POST again to retry) or `insufficient_data`.
          */
         get: operations["weekly_report_api_v1_analyses__analysis_id__report_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analyses/{analysis_id}/report/insights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Report Insights
+         * @description Queue AI insights for the week's current data. Idempotent: repeating it while a job for the same data is
+         *     queued, running or ready changes nothing. Re-queues a failed job (manual retry) or one whose data changed.
+         */
+        post: operations["request_report_insights_api_v1_analyses__analysis_id__report_insights_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -605,7 +630,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "ready" | "insufficient_data" | "ai_unavailable";
+            status: "not_started" | "pending" | "processing" | "ready" | "insufficient_data" | "ai_unavailable";
             /** Timezone */
             timezone: string;
             verified: components["schemas"]["VerifiedNumbers"];
@@ -1309,6 +1334,84 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    request_report_insights_api_v1_analyses__analysis_id__report_insights_post: {
+        parameters: {
+            query?: {
+                week_start?: string | null;
+            };
+            header?: never;
+            path: {
+                analysis_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -86,7 +86,9 @@ export function HistoryPage() {
               </li>
             ))}
           </ul>
-          <Card className="hidden overflow-x-auto md:block" tabIndex={0} role="region" aria-label={t("history.title")}>
+          {/* relative: the sr-only header label is absolutely positioned; without a positioned ancestor inside the scroll
+              container it escapes the overflow clipping and widens the page (seen at 768 px). */}
+          <Card className="relative hidden overflow-x-auto md:block" tabIndex={0} role="region" aria-label={t("history.title")}>
             <table className="w-full min-w-[760px] text-left text-sm">
               <thead className="border-b border-border bg-slate-50/70 text-xs text-muted">
                 <tr>

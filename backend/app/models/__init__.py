@@ -141,6 +141,8 @@ class ReviewResult(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     last_error: Mapped[str | None] = mapped_column(String(32), nullable=True)
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Fencing token of the worker claim that currently owns the row; every result write and lease renewal must match it.
+    claim_token: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Chain 1 output (validated)
     sentiment: Mapped[str | None] = mapped_column(String(10), nullable=True)
@@ -155,15 +157,33 @@ class ReviewResult(Base):
 
 
 class Report(Base):
+    """One weekly-insights job and its cached result per (analysis, week).
+
+    `fingerprint` identifies chain 2's input (provider/model and the analysed reviews); `prompt_version` the
+    prompt and schema. A row is reused only while both match the current data. Numbers are never stored here.
+    """
+
     __tablename__ = "reports"
-    __table_args__ = (UniqueConstraint("analysis_id", "week_start", name="uq_reports_analysis_week"),)
+    __table_args__ = (
+        UniqueConstraint("analysis_id", "week_start", name="uq_reports_analysis_week"),
+        Index("ix_reports_status", "status"),
+    )
 
     id: Mapped[str] = mapped_column(String(UUID_LEN), primary_key=True, default=new_id)
     analysis_id: Mapped[str] = mapped_column(ForeignKey("analyses.id", ondelete="CASCADE"), index=True)
     workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
     week_start: Mapped[date] = mapped_column(Date)
     fingerprint: Mapped[str] = mapped_column(String(64))
-    payload: Mapped[dict] = mapped_column(JSON)
+    payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # prose once ready
+    # pending | processing | ready | failed. Server default "ready" backfills rows cached before report jobs existed.
+    status: Mapped[str] = mapped_column(String(16), default="pending", server_default="ready")
+    prompt_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    claim_token: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # worker claims of this job
+    last_error: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

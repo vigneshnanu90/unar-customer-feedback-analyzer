@@ -1,5 +1,6 @@
 """FastAPI application factory (integration entry point)."""
 
+import asyncio
 import logging
 import time
 import uuid
@@ -24,15 +25,18 @@ session's workspace. AI results produced by the fixture provider are labelled `m
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
-    stop = None
+    stop = thread = None
     if settings.inline_worker:
         from app.worker import start_thread
 
-        _, stop = start_thread()
+        thread, stop = start_thread()
         log.info("inline worker started")
     yield
-    if stop is not None:
+    if stop is not None and thread is not None:
+        # Reviews already sent to the model are saved; unstarted ones are released. Do not hold shutdown longer than
+        # one model attempt: anything still running keeps its lease and is resumed after it expires.
         stop.set()
+        await asyncio.to_thread(thread.join, settings.ai_timeout_seconds + 5)
 
 
 def create_app() -> FastAPI:
