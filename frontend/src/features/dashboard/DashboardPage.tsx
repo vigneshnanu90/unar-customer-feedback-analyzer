@@ -1,6 +1,6 @@
-import { AlertTriangle, MessageSquareText, Star, ThumbsDown, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, MessageSquareText, Star, ThumbsDown, type LucideIcon } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { isActive, useAnalysisStatus, useDashboard } from "@/api/hooks";
 import { useActiveAnalysis } from "@/components/ActiveAnalysis";
 import { ModeBadge } from "@/components/StatusBadges";
@@ -16,6 +16,7 @@ import { useI18n } from "@/i18n/i18n";
 import type { MessageKey } from "@/i18n/strings";
 import { cn, pctLabel } from "@/lib/utils";
 import { ChartCard, SENTIMENT_COLORS, TrendCard } from "./charts";
+import { AspectCard, CompareStrip } from "./CompareStrip";
 
 function Kpi({ icon: Icon, label, value, hint, tone, to }: { icon: LucideIcon; label: string; value: string; hint: string; tone?: "high"; to?: string }) {
   const body = (
@@ -46,6 +47,14 @@ export function DashboardPage() {
   const status = useAnalysisStatus(analysisId);
   const running = isActive(status.data?.status);
   const dash = useDashboard(analysisId, from, to, running);
+  const [params, setParams] = useSearchParams();
+  const comparing = params.get("compare") === "1";
+  const toggleCompare = () => {
+    const next = new URLSearchParams(params);
+    if (comparing) next.delete("compare");
+    else next.set("compare", "1");
+    setParams(next, { replace: true });
+  };
 
   const drill = (patch: ReviewFilters) => {
     const f: ReviewFilters = { ...patch };
@@ -99,6 +108,10 @@ export function DashboardPage() {
                 {t("common.clear")}
               </Button>
             )}
+            <Button variant={comparing ? "primary" : "secondary"} size="sm" aria-pressed={comparing} onClick={toggleCompare}>
+              <ArrowLeftRight aria-hidden="true" />
+              {t("dash.compareToggle")}
+            </Button>
           </fieldset>
         }
       />
@@ -150,6 +163,8 @@ export function DashboardPage() {
             />
           </div>
 
+          {comparing && analysisId ? <CompareStrip analysisId={analysisId} /> : null}
+
           <p className="text-xs text-muted">{t("dash.chartHint")}</p>
 
           <div className="grid gap-4 lg:grid-cols-2">
@@ -187,6 +202,9 @@ export function DashboardPage() {
               label={(k) => (k === "Tamil" ? "Tamil · தமிழ்" : k)}
               onSelect={(k) => drill({ language: [k] })}
             />
+            {analysisId ? (
+              <AspectCard analysisId={analysisId} from={from} to={to} onSelect={(k) => drill({ aspect: [k] })} />
+            ) : null}
           </div>
         </FadeIn>
       )}

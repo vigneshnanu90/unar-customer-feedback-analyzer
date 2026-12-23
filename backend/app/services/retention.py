@@ -5,7 +5,17 @@ from datetime import datetime, timedelta
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.models import Analysis, Report, ReviewResult, Upload, UploadRow, WorkspaceSession, utcnow
+from app.models import (
+    Analysis,
+    ReplyDraft,
+    Report,
+    ReviewAspect,
+    ReviewResult,
+    Upload,
+    UploadRow,
+    WorkspaceSession,
+    utcnow,
+)
 
 
 def purge_upload(db: Session, workspace_id: str, upload_id: str) -> None:
@@ -24,6 +34,12 @@ def purge_analysis(db: Session, workspace_id: str, analysis_id: str, include_upl
         select(Analysis.upload_id).where(Analysis.workspace_id == workspace_id, Analysis.id == analysis_id)
     )
     db.execute(delete(Report).where(Report.workspace_id == workspace_id, Report.analysis_id == analysis_id))
+    db.execute(delete(ReviewAspect).where(ReviewAspect.workspace_id == workspace_id,
+                                          ReviewAspect.analysis_id == analysis_id))
+    review_ids = select(ReviewResult.id).where(ReviewResult.workspace_id == workspace_id,
+                                               ReviewResult.analysis_id == analysis_id)
+    db.execute(delete(ReplyDraft).where(ReplyDraft.workspace_id == workspace_id,
+                                        ReplyDraft.review_result_id.in_(review_ids)))
     db.execute(
         delete(ReviewResult).where(ReviewResult.workspace_id == workspace_id, ReviewResult.analysis_id == analysis_id)
     )

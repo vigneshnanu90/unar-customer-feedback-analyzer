@@ -5,6 +5,7 @@ from typing import Any
 
 from langchain_core.runnables import Runnable, RunnableLambda
 
+from app.ai.aspects import validate_aspects
 from app.ai.fixture import urgent_signal
 from app.ai.guards import check_review_analysis
 from app.ai.prompts import classify_prompt, escape_review_text
@@ -45,6 +46,14 @@ def escalate_urgency(outcome: Outcome[ReviewAnalysis], review_text: str) -> Outc
     return outcome
 
 
+def keep_quoted_aspects(outcome: Outcome[ReviewAnalysis], review_text: str) -> Outcome[ReviewAnalysis]:
+    """Drop aspects whose evidence is not quoted from the review (or repeat a category). Never fails the review."""
+    if outcome.value is not None and outcome.value.aspects:
+        outcome.value = outcome.value.model_copy(
+            update={"aspects": validate_aspects(outcome.value.aspects, review_text)})
+    return outcome
+
+
 def _classifier(provider: Provider, settings: Settings) -> Callable[[ReviewInput], Outcome[ReviewAnalysis]]:
     chain = build_classify_chain(provider)
 
@@ -56,7 +65,7 @@ def _classifier(provider: Provider, settings: Settings) -> Callable[[ReviewInput
             retries=settings.ai_max_retries,
             backoff=settings.ai_backoff_seconds,
         )
-        return escalate_urgency(outcome, item.review_text)
+        return keep_quoted_aspects(escalate_urgency(outcome, item.review_text), item.review_text)
 
     return one
 

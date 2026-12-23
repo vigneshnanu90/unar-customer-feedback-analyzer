@@ -1,7 +1,7 @@
 """/api/v1 routes. Thin: authenticate, scope to the caller's workspace, delegate to services."""
 
 from datetime import date
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, Header, Query, Response, UploadFile, status
 from sqlalchemy import select
@@ -86,18 +86,39 @@ def read_upload(upload_id: str, me: Me, db: DB) -> UploadOut:
     return upload_out(db, get_upload(db, me, upload_id))
 
 
+# Built-in demo datasets, by name. Only these files can be loaded: the client never supplies a path.
+DEMO_DATASETS = {
+    "two_weeks": "unar-scenario-two-weeks.csv",
+    "previous_week": "unar-scenario-previous-week.csv",
+    "current_week": "unar-scenario-current-week.csv",
+    "quick": "unar-scenario-quick.csv",
+    "multi_aspect": "unar-scenario-multi-aspect.csv",
+    "tamil_tanglish": "unar-scenario-tamil-tanglish.csv",
+    "urgent": "unar-scenario-urgent.csv",
+}
+DemoDataset = Literal["standard", "two_weeks", "previous_week", "current_week", "quick", "multi_aspect",
+                      "tamil_tanglish", "urgent"]
+
+
 @router.post("/demo", response_model=AnalysisOut, status_code=status.HTTP_202_ACCEPTED, tags=["uploads"])
-def start_demo(me: Me, db: DB, idempotency_key: IdemKey = None) -> AnalysisOut:
-    """Load the labelled synthetic demo dataset and start a fixture (demo-mode) analysis."""
+def start_demo(me: Me, db: DB, idempotency_key: IdemKey = None, dataset: DemoDataset = "standard") -> AnalysisOut:
+    """Load a built-in synthetic demo dataset and start a fixture (demo-mode) analysis. Demo analyses never call a
+    paid model and never send email.
+
+    `standard` is the configured demo dataset. The scenario datasets tell one story over two weeks (7–20 Dec
+    2026): deliveries improve while packaging complaints rise. `previous_week` and `current_week` are its halves,
+    `two_weeks` both together, `quick` a small sample of both, and `multi_aspect`, `tamil_tanglish` and `urgent`
+    focused subsets."""
     if idempotency_key:
         existing, _ = _existing_by_key(db, me, idempotency_key)
         if existing is not None:
             return analyses_svc.analysis_out(db, existing)
     settings = get_settings()
-    path = settings.samples_dir / settings.demo_dataset
+    filename = settings.demo_dataset if dataset == "standard" else DEMO_DATASETS[dataset]
+    path = settings.samples_dir / filename
     if not path.is_file():
         raise ApiError(503, "demo_unavailable", "The demo dataset is not installed on this server.")
-    upload = create_upload(db, me, f"Demo · {settings.demo_dataset}", path.read_bytes(), is_demo=True)
+    upload = create_upload(db, me, f"Demo · {filename}", path.read_bytes(), is_demo=True)
     analysis, _ = analyses_svc.create_analysis(db, me, upload.id, idempotency_key)
     return analyses_svc.analysis_out(db, analysis)
 
@@ -166,25 +187,32 @@ def list_reviews(
     urgency: Annotated[list[str], Query()] = [],  # noqa: B006
     sentiment: Annotated[list[str], Query()] = [],  # noqa: B006
     status_: Annotated[list[str], Query(alias="status")] = [],  # noqa: B006
+    aspect: Annotated[list[str], Query()] = [],  # noqa: B006
+    aspect_sentiment: Annotated[list[str], Query()] = [],  # noqa: B006
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 25,
 ) -> Page[ReviewOut]:
+    """`aspect` / `aspect_sentiment`: reviews with a matching aspect (for example aspect=packaging and
+    aspect_sentiment=negative), independent of the review's primary category."""
     analysis = analyses_svc.get_analysis(db, me, analysis_id)
     filters = reviews_svc.ReviewFilters(q=q, date_from=date_from, date_to=date_to, platform=platform,
                                         language=language, rating=rating, category=category, urgency=urgency,
-                                        sentiment=sentiment, status=status_)
+                                        sentiment=sentiment, status=status_, aspect=aspect,
+                                        aspect_sentiment=aspect_sentiment)
     items, total = reviews_svc.list_reviews(db, analysis, filters, page, page_size)
-    return Page[ReviewOut](items=[reviews_svc.review_out(r, analysis.mode) for r in items], total=total, page=page,
-                           page_size=page_size)
+    aspects = reviews_svc.aspects_for(db, items)
+    return Page[ReviewOut](items=[reviews_svc.review_out(r, analysis.mode, aspects.get(r.id)) for r in items],
+                           total=total, page=page, page_size=page_size)
 
 
 @router.get("/analyses/{analysis_id}/export", tags=["reviews"],
             responses={200: {"content": {"text/csv": {}}, "description": "UTF-8 BOM CSV"}})
-def export_reviews(analysis_id: str, me: Me, db: DB) -> Response:
+def export_reviews(analysis_id: str, me: Me, db: DB, aspects: bool = False) -> Response:
+    """`aspects=true` appends `aspects` and `aspect_evidence` columns; the default layout is unchanged."""
     analysis = analyses_svc.get_analysis(db, me, analysis_id)
     prefix = "unar-demo-fixture" if analysis.mode == "demo" else "unar"
     return Response(
-        content=reviews_svc.export_csv(db, analysis), media_type="text/csv; charset=utf-8",
+        content=reviews_svc.export_csv(db, analysis, include_aspects=aspects), media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{prefix}-{analysis.id[:8]}.csv"'},
     )
 
@@ -192,14 +220,14 @@ def export_reviews(analysis_id: str, me: Me, db: DB) -> Response:
 @router.get("/reviews/{review_id}", response_model=ReviewOut, tags=["reviews"])
 def read_review(review_id: str, me: Me, db: DB) -> ReviewOut:
     row, analysis = reviews_svc.get_review(db, me, review_id)
-    return reviews_svc.review_out(row, analysis.mode)
+    return reviews_svc.review_out(row, analysis.mode, reviews_svc.aspects_for(db, [row]).get(row.id))
 
 
 @router.patch("/reviews/{review_id}", response_model=ReviewOut, tags=["reviews"])
 def update_review(review_id: str, body: ReviewPatch, me: Me, db: DB) -> ReviewOut:
     """Resolve or reopen. Never changes urgency or any AI field."""
     row, analysis = reviews_svc.set_resolution(db, me, review_id, body.status)
-    return reviews_svc.review_out(row, analysis.mode)
+    return reviews_svc.review_out(row, analysis.mode, reviews_svc.aspects_for(db, [row]).get(row.id))
 
 
 # ---- Dashboard (A4) and reports (A5) --------------------------------------------------------------

@@ -12,6 +12,9 @@ langchain-core>=0.3
 langchain-google-genai>=2.0
 langchain-openai>=1.0
 tzdata>=2024.1
+# PDF reports: real text with HarfBuzz shaping (Tamil needs it)
+fpdf2>=2.9
+uharfbuzz>=0.57
 # Development and tests
 pytest>=8.3
 httpx>=0.27

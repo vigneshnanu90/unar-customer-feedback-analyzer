@@ -15,6 +15,18 @@ export type Bucket = Schemas["Bucket"];
 export type ErrorBody = Schemas["ErrorBody"];
 export type ReviewPage = Schemas["Page_ReviewOut_"];
 export type AnalysisPage = Schemas["Page_AnalysisOut_"];
+export type Comparison = Schemas["ComparisonOut"];
+export type MetricDelta = Schemas["MetricDelta"];
+export type DistributionDelta = Schemas["DistributionDelta"];
+export type ComparisonNarrative = Schemas["ComparisonNarrativeOut"];
+export type ReplyDraft = Schemas["ReplyDraftOut"];
+export type ReplyLanguage = Schemas["ReplyGenerate"]["language"];
+export type Aspect = Schemas["AspectOut"];
+export type AspectSummary = Schemas["AspectSummaryOut"];
+export type Schedule = Schemas["ScheduleOut"];
+export type EmailPreview = Schemas["EmailPreviewOut"];
+export type AskAnswer = Schemas["AskOut"];
+export type DemoDataset = NonNullable<NonNullable<paths["/api/v1/demo"]["post"]["parameters"]["query"]>["dataset"]>;
 
 export const api = createClient<paths>({ baseUrl: "", credentials: "include" });
 
@@ -88,6 +100,14 @@ export async function uploadCsv(file: File): Promise<Upload> {
 
 export function exportUrl(analysisId: string): string {
   return `/api/v1/analyses/${encodeURIComponent(analysisId)}/export`;
+}
+
+/** Weekly report PDF: one batch, or the whole workspace (deduplicated) when no batch is given. */
+export function reportPdfUrl(weekStart: string | undefined, analysisId?: string): string {
+  const query = weekStart ? `?week_start=${encodeURIComponent(weekStart)}` : "";
+  return analysisId
+    ? `/api/v1/analyses/${encodeURIComponent(analysisId)}/report/pdf${query}`
+    : `/api/v1/reports/pdf${query}`;
 }
 
 export function newIdempotencyKey(): string {

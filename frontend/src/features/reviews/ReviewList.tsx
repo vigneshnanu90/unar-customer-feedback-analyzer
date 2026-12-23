@@ -132,7 +132,7 @@ export function ReviewList({ page, loading, onOpen, onPage, activeId }: ReviewLi
       </Card>
 
       {/* Mobile cards */}
-      <ul className="flex flex-col gap-2 md:hidden">
+      <ul aria-label={t("reviews.title")} className="flex flex-col gap-2 md:hidden">
         {page.items.map((r) => (
           <li key={r.id}>
             <button

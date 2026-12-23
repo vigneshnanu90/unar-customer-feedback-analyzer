@@ -94,6 +94,20 @@ This runs the same benchmark and legacy set through the provider configured in `
 - drawer focus after the opened review leaves the list (resolved in the urgent inbox);
 - the asynchronous weekly report, from queued to ready without a refresh.
 
+[`intelligence.spec.ts`](../tests/product/e2e/intelligence.spec.ts) adds 9 customer-intelligence journeys on the two-week demo scenarios, also on desktop and mobile:
+
+- week-over-week comparison with cited AI wording, and custom weeks in the URL;
+- drill-down from a comparison into the week's reviews across batches, with removable filter chips;
+- the dashboard compare toggle;
+- Tamil, Tanglish and English suggested replies, an edit that is kept, and no publish action;
+- aspects with quoted evidence, and drill-down from the dashboard aspects card;
+- the PDF download (filename, headers, PDF signature);
+- Ask Unar, including a refused prompt-injection question and a drill-down link without the search text;
+- weekly email settings with email disabled on the server, and the sandboxed preview;
+- the grouped navigation.
+
+It also sweeps the new pages (Compare weeks, Ask Unar, Settings, the dashboard comparison and a drill-down) at the five widths below, and Compare weeks, Ask Unar and Settings in Tamil at 360 px.
+
 [`responsive.spec.ts`](../tests/product/e2e/responsive.spec.ts) opens every main page at 360, 390, 768, 1024 and 1440 px wide, and the Tamil interface at 360 px. Each page must not scroll horizontally and must have one `h1`.
 
 Every page is checked with axe-core against WCAG 2.2 AA rules, including target size.

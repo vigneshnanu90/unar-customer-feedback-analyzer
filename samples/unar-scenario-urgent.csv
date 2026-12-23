@@ -1,0 +1,21 @@
+﻿review_id,date,platform,rating,review_text
+SCN-W1-0013,2026-12-07,Zomato,1,"Wrong order delivered, I got someone else's food."
+SCN-W1-0032,2026-12-08,Swiggy,1,"Chicken saapta apram vomiting aachu, romba kashtama irundhuchu."
+SCN-W1-0045,2026-12-09,Google,1,"Wrong order vandhuchu, naan order pannathu illa."
+SCN-W1-0091,2026-12-12,Amazon,1,"சாப்பிட்ட பிறகு வாந்தி வந்தது, உடல்நலம் சரியில்லை."
+SCN-W1-0093,2026-12-12,Google,1,"Wrong order delivered, I got someone else's food."
+SCN-W1-0101,2026-12-13,Amazon,1,Felt sick and was vomiting after eating the curd rice.
+SCN-W1-0105,2026-12-13,Amazon,1,"Chicken saapta apram vomiting aachu, romba kashtama irundhuchu."
+SCN-W1-0108,2026-12-13,Swiggy,1,Felt sick and was vomiting after eating the biryani.
+SCN-W2-0026,2026-12-15,Swiggy,1,"Wrong order vandhuchu, naan order pannathu illa."
+SCN-W2-0042,2026-12-16,Amazon,1,"Wrong order delivered, I got someone else's food."
+SCN-W2-0046,2026-12-16,Amazon,1,"Wrong order vandhuchu, naan order pannathu illa."
+SCN-W2-0054,2026-12-16,Amazon,1,Felt sick and was vomiting after eating the ghee roast.
+SCN-W2-0060,2026-12-17,Zomato,1,"I want a refund, otherwise I will complain to FSSAI."
+SCN-W2-0112,2026-12-20,Swiggy,1,"I want a refund, otherwise I will complain to FSSAI."
+SCN-W1-0007,2026-12-07,Swiggy,1,The rider took forever and the order arrived very late.
+SCN-W1-0008,2026-12-07,Google,1,Delivery was more than an hour late and the veg meals arrived cold.
+SCN-W1-0011,2026-12-07,Zomato,2,The rider took forever and the order arrived very late.
+SCN-W1-0012,2026-12-07,Google,1,"Order late ah thaan vandhuchu, rider ku pala thadava call panninen."
+SCN-W1-0017,2026-12-07,Swiggy,2,ஊழியர்கள் மரியாதை இல்லாமல் பேசினார்கள்.
+SCN-W1-0021,2026-12-08,Zomato,2,"Order late ah thaan vandhuchu, rider ku pala thadava call panninen."

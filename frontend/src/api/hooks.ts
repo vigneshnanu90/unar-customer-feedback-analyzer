@@ -6,6 +6,15 @@ import {
   unwrap,
   uploadCsv,
   type Analysis,
+  type AskAnswer,
+  type AspectSummary,
+  type Comparison,
+  type ComparisonNarrative,
+  type DemoDataset,
+  type EmailPreview,
+  type ReplyDraft,
+  type ReplyLanguage,
+  type Schedule,
   type AnalysisPage,
   type AnalysisStatus,
   type Dashboard,
@@ -28,6 +37,8 @@ export interface ReviewFilters {
   urgency?: string[];
   sentiment?: string[];
   status?: string[];
+  aspect?: string[];
+  aspect_sentiment?: string[];
   page?: number;
   page_size?: number;
 }
@@ -42,7 +53,27 @@ export const keys = {
   dashboard: (id: string, from?: string, to?: string) => ["analysis", id, "dashboard", from, to] as const,
   weeks: (id: string) => ["analysis", id, "weeks"] as const,
   report: (id: string, week?: string) => ["analysis", id, "report", week] as const,
+  compare: (p: CompareParams) => ["compare", p] as const,
+  compareWeeks: (analysisId?: string) => ["compare", "weeks", analysisId] as const,
+  feedback: (p: PoolReviewParams) => ["feedback", p] as const,
+  replies: (reviewId: string) => ["review", reviewId, "replies"] as const,
+  aspects: (id: string, from?: string, to?: string) => ["analysis", id, "aspects", from, to] as const,
+  schedule: ["schedule"] as const,
+  emailPreview: (week?: string) => ["schedule", "preview", week] as const,
 };
+
+export interface CompareParams {
+  mode: "latest" | "this_week" | "custom";
+  week?: string;
+  against?: string;
+  analysis_id?: string;
+}
+
+/** Reviews across the workspace's deduplicated pool (comparison drill-down), optionally one Mon–Sun week. */
+export interface PoolReviewParams extends ReviewFilters {
+  week_start?: string;
+  analysis_id?: string;
+}
 
 const ACTIVE = new Set(["queued", "running"]);
 export const isActive = (status: string | undefined): boolean => !!status && ACTIVE.has(status);
@@ -216,9 +247,13 @@ export function useStartAnalysis() {
 
 export function useStartDemo() {
   const qc = useQueryClient();
-  return useMutation<Analysis, Error, void>({
-    mutationFn: async () =>
-      unwrap(await api.POST("/api/v1/demo", { params: { header: { "Idempotency-Key": newIdempotencyKey() } } })),
+  return useMutation<Analysis, Error, DemoDataset | void>({
+    mutationFn: async (dataset) =>
+      unwrap(
+        await api.POST("/api/v1/demo", {
+          params: { header: { "Idempotency-Key": newIdempotencyKey() }, query: { dataset: dataset || "standard" } },
+        }),
+      ),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.analyses }),
   });
 }
@@ -262,5 +297,175 @@ export function useDeleteAnalysis() {
       qc.removeQueries({ queryKey: ["analysis", id] });
       void qc.invalidateQueries({ queryKey: keys.analyses });
     },
+  });
+}
+
+// ---- Week-over-week comparison ---------------------------------------------------------------------------------
+
+export function useCompare(p: CompareParams, enabled = true) {
+  return useQuery<Comparison>({
+    queryKey: keys.compare(p),
+    enabled: enabled && (p.mode !== "custom" || (!!p.week && !!p.against)),
+    placeholderData: keepPreviousData,
+    queryFn: async () => unwrap(await api.GET("/api/v1/compare", { params: { query: p } })),
+  });
+}
+
+export function useCompareWeeks(analysisId?: string) {
+  return useQuery<Week[]>({
+    queryKey: keys.compareWeeks(analysisId),
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/compare/weeks", { params: { query: { analysis_id: analysisId } } })),
+  });
+}
+
+/** AI wording for a comparison (cached on the server per comparison fingerprint). Numbers never come from it. */
+export function useCompareNarrative() {
+  return useMutation<ComparisonNarrative, Error, CompareParams>({
+    mutationFn: async (p) => unwrap(await api.POST("/api/v1/compare/narrative", { params: { query: p } })),
+  });
+}
+
+export function usePoolReviews(p: PoolReviewParams, enabled = true) {
+  return useQuery<ReviewPage>({
+    queryKey: keys.feedback(p),
+    enabled,
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/feedback/reviews", { params: { query: { page_size: 25, ...p } } })),
+  });
+}
+
+// ---- Suggested replies -----------------------------------------------------------------------------------------
+
+export function useReplyDrafts(reviewId: string | undefined, enabled = true) {
+  return useQuery<ReplyDraft[]>({
+    queryKey: keys.replies(reviewId ?? ""),
+    enabled: enabled && !!reviewId,
+    // Another tab or request may be writing a draft: check back until it settles.
+    refetchInterval: (q) => (q.state.data?.some((d) => d.status === "processing") ? 2000 : false),
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/reviews/{review_id}/replies", { params: { path: { review_id: reviewId ?? "" } } }))
+        .items,
+  });
+}
+
+function mergeDraft(list: ReplyDraft[] | undefined, draft: ReplyDraft): ReplyDraft[] {
+  const rest = (list ?? []).filter((d) => d.language !== draft.language);
+  return [...rest, draft];
+}
+
+export function useGenerateReply(reviewId: string | undefined) {
+  const qc = useQueryClient();
+  return useMutation<ReplyDraft, Error, { language: ReplyLanguage; regenerate?: boolean }>({
+    mutationFn: async (body) =>
+      unwrap(
+        await api.POST("/api/v1/reviews/{review_id}/replies", {
+          params: { path: { review_id: reviewId ?? "" } },
+          body: { language: body.language, regenerate: body.regenerate ?? false },
+        }),
+      ),
+    onSuccess: (draft) =>
+      qc.setQueryData<ReplyDraft[]>(keys.replies(reviewId ?? ""), (list) => mergeDraft(list, draft)),
+  });
+}
+
+export function useSaveReplyEdit(reviewId: string | undefined) {
+  const qc = useQueryClient();
+  return useMutation<ReplyDraft, Error, { language: string; text: string | null }>({
+    mutationFn: async ({ language, text }) =>
+      unwrap(
+        await api.PUT("/api/v1/reviews/{review_id}/replies/{language}", {
+          params: { path: { review_id: reviewId ?? "", language: language as ReplyDraft["language"] } },
+          body: { text },
+        }),
+      ),
+    onSuccess: (draft) =>
+      qc.setQueryData<ReplyDraft[]>(keys.replies(reviewId ?? ""), (list) => mergeDraft(list, draft)),
+  });
+}
+
+// ---- Aspects ---------------------------------------------------------------------------------------------------
+
+export function useAspectSummary(id: string | undefined, from = "", to = "") {
+  return useQuery<AspectSummary>({
+    queryKey: keys.aspects(id ?? "", from, to),
+    enabled: !!id,
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/analyses/{analysis_id}/aspects", {
+          params: { path: { analysis_id: id ?? "" }, query: { date_from: from || undefined, date_to: to || undefined } },
+        }),
+      ),
+  });
+}
+
+// ---- Scheduled weekly email ------------------------------------------------------------------------------------
+
+export function useSchedule() {
+  return useQuery<Schedule>({
+    queryKey: keys.schedule,
+    queryFn: async () => unwrap(await api.GET("/api/v1/schedule")),
+    refetchInterval: (q) => (q.state.data?.history.some((h) => h.status === "pending" || h.status === "processing") ? 4000 : false),
+  });
+}
+
+function useScheduleMutation<V>(fn: (v: V) => Promise<Schedule>) {
+  const qc = useQueryClient();
+  return useMutation<Schedule, Error, V>({
+    mutationFn: fn,
+    onSuccess: (s) => qc.setQueryData(keys.schedule, s),
+  });
+}
+
+export function useUpdateSchedule() {
+  return useScheduleMutation(async (body: { enabled?: boolean; weekday?: number; send_time?: string; include_pdf?: boolean }) =>
+    unwrap(await api.PUT("/api/v1/schedule", { body })),
+  );
+}
+
+export function useRequestVerification() {
+  return useScheduleMutation(async (email: string) =>
+    unwrap(await api.POST("/api/v1/schedule/recipient", { body: { email } })),
+  );
+}
+
+export function useVerifyRecipient() {
+  return useScheduleMutation(async (code: string) =>
+    unwrap(await api.POST("/api/v1/schedule/recipient/verify", { body: { code } })),
+  );
+}
+
+export function useRemoveRecipient() {
+  return useScheduleMutation(async () => unwrap(await api.DELETE("/api/v1/schedule/recipient")));
+}
+
+export function useSendReportNow() {
+  return useScheduleMutation(async (weekStart: string | undefined) =>
+    unwrap(
+      await api.POST("/api/v1/schedule/send", {
+        body: { week_start: weekStart ?? null },
+        params: { header: { "Idempotency-Key": newIdempotencyKey() } },
+      }),
+    ),
+  );
+}
+
+export function useEmailPreview(weekStart: string | undefined, enabled: boolean) {
+  return useQuery<EmailPreview>({
+    queryKey: keys.emailPreview(weekStart),
+    enabled,
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/schedule/preview", { params: { query: { week_start: weekStart } } })),
+  });
+}
+
+// ---- Ask Unar --------------------------------------------------------------------------------------------------
+
+/** One question, one answer. Nothing is stored on the server; the conversation lives in the page only. */
+export function useAsk() {
+  return useMutation<AskAnswer, Error, { question: string; analysis_id?: string }>({
+    mutationFn: async (body) => unwrap(await api.POST("/api/v1/ask", { body })),
   });
 }

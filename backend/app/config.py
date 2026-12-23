@@ -55,6 +55,25 @@ class Settings(BaseSettings):
     ai_max_report_cost_usd: float = Field(default=0.25, alias="UNAR_AI_MAX_REPORT_COST_USD")
     lease_seconds: int = Field(default=120, alias="UNAR_LEASE_SECONDS")
 
+    # Email. Disabled by default: nothing is ever sent until an operator chooses a provider. `capture` writes each
+    # message to UNAR_EMAIL_CAPTURE_DIR instead of sending it (local preview); `smtp` sends through your server.
+    email_provider: str = Field(default="disabled", alias="UNAR_EMAIL_PROVIDER")  # disabled | capture | smtp
+    email_from: str = Field(default="", alias="UNAR_EMAIL_FROM")
+    email_capture_dir: Path = Field(default=BACKEND_DIR.parent / ".runs" / "mail", alias="UNAR_EMAIL_CAPTURE_DIR")
+    smtp_host: str = Field(default="", alias="UNAR_SMTP_HOST")
+    smtp_port: int = Field(default=587, alias="UNAR_SMTP_PORT")
+    smtp_username: str = Field(default="", alias="UNAR_SMTP_USERNAME")
+    smtp_password: SecretStr | None = Field(default=None, alias="UNAR_SMTP_PASSWORD")
+    smtp_security: str = Field(default="starttls", alias="UNAR_SMTP_SECURITY")  # starttls | ssl
+    smtp_timeout_seconds: float = Field(default=15.0, alias="UNAR_SMTP_TIMEOUT_SECONDS")
+    # Second switch for automatic weekly sends (on top of each workspace's own schedule, which is off by default).
+    scheduled_email_enabled: bool = Field(default=False, alias="UNAR_SCHEDULED_EMAIL_ENABLED")
+    # Abuse limits per workspace and per recipient address.
+    email_verification_per_hour: int = Field(default=3, alias="UNAR_EMAIL_VERIFICATION_PER_HOUR")
+    email_manual_per_day: int = Field(default=5, alias="UNAR_EMAIL_MANUAL_PER_DAY")
+    email_recipient_per_day: int = Field(default=10, alias="UNAR_EMAIL_RECIPIENT_PER_DAY")
+    public_app_url: str = Field(default="", alias="UNAR_PUBLIC_APP_URL")  # links in emails; blank: frontend origin
+
     @field_validator("*", mode="before")
     @classmethod
     def _blank_means_default(cls, value: Any, info: Any) -> Any:

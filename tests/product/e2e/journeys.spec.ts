@@ -49,7 +49,7 @@ test.describe("AC-3 triage HIGH reviews in the drawer", () => {
   test("open with the keyboard, copy-only reply, resolve, Esc closes and focus returns", async ({ page }, testInfo) => {
     await startDemo(page);
     await page.goto("/reviews?urgency=high");
-    const firstRow = testInfo.project.name === "mobile" ? page.locator("main ul li button").first() : page.locator("tbody tr td button").first();
+    const firstRow = testInfo.project.name === "mobile" ? page.locator('main ul[aria-label="Reviews"] li button').first() : page.locator("tbody tr td button").first();
     await firstRow.focus();
     const opener = await firstRow.elementHandle(); // the exact element, not a re-resolving locator
     await page.keyboard.press("Enter");

@@ -22,6 +22,13 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+def as_utc(value: datetime | None) -> datetime | None:
+    """Timestamps read back from SQLite are naive; every stored timestamp is UTC."""
+    if value is None or value.tzinfo is not None:
+        return value
+    return value.replace(tzinfo=UTC)
+
+
 def new_id() -> str:
     return str(uuid.uuid4())
 
@@ -154,6 +161,125 @@ class ReviewResult(Base):
     # Human triage
     resolution: Mapped[str] = mapped_column(String(10), default="open")  # open | resolved
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Version of the aspect analysis stored for this row in review_aspects. NULL: classified before aspects existed
+    # (or not classified yet), so "no aspects" must not be read as "no aspects mentioned".
+    aspect_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class ReviewAspect(Base):
+    """One aspect (category + sentiment + verbatim evidence) of a classified review. At most one per category."""
+
+    __tablename__ = "review_aspects"
+    __table_args__ = (
+        UniqueConstraint("review_result_id", "category", name="uq_review_aspects_review_category"),
+        Index("ix_review_aspects_analysis_category", "analysis_id", "category"),
+    )
+
+    id: Mapped[str] = mapped_column(String(UUID_LEN), primary_key=True, default=new_id)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    analysis_id: Mapped[str] = mapped_column(ForeignKey("analyses.id", ondelete="CASCADE"))
+    review_result_id: Mapped[str] = mapped_column(ForeignKey("review_results.id", ondelete="CASCADE"), index=True)
+    category: Mapped[str] = mapped_column(String(16))
+    sentiment: Mapped[str] = mapped_column(String(10))
+    evidence: Mapped[str] = mapped_column(Text)
+
+
+class ReplyDraft(Base):
+    """A suggested reply in one language for one review: the generated text and, separately, the human edit.
+
+    Regenerating replaces `generated_text` only; `edited_text` is never overwritten by the system.
+    """
+
+    __tablename__ = "reply_drafts"
+    __table_args__ = (UniqueConstraint("review_result_id", "language", name="uq_reply_drafts_review_language"),)
+
+    id: Mapped[str] = mapped_column(String(UUID_LEN), primary_key=True, default=new_id)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    review_result_id: Mapped[str] = mapped_column(ForeignKey("review_results.id", ondelete="CASCADE"), index=True)
+    language: Mapped[str] = mapped_column(String(10))  # English | Tamil | Tanglish
+    status: Mapped[str] = mapped_column(String(12), default="processing")  # processing | ready | failed
+    generated_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    edited_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    provider: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    mode: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    prompt_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    generated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ComparisonNarrative(Base):
+    """Cached AI wording for one week-over-week comparison input (metric table fingerprint). Holds no numbers."""
+
+    __tablename__ = "comparison_narratives"
+    __table_args__ = (UniqueConstraint("workspace_id", "fingerprint", name="uq_comparison_narratives_ws_fp"),)
+
+    id: Mapped[str] = mapped_column(String(UUID_LEN), primary_key=True, default=new_id)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    provider: Mapped[str] = mapped_column(String(64))
+    mode: Mapped[str] = mapped_column(String(8))
+    payload: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ReportSchedule(Base):
+    """The workspace's weekly email report settings. Disabled by default; sends only to a verified recipient."""
+
+    __tablename__ = "report_schedules"
+
+    id: Mapped[str] = mapped_column(String(UUID_LEN), primary_key=True, default=new_id)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), unique=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    recipient: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    recipient_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verification_code_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    verification_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verification_failures: Mapped[int] = mapped_column(Integer, default=0)
+    verification_sends: Mapped[int] = mapped_column(Integer, default=0)  # within the current rate-limit window
+    verification_window_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    weekday: Mapped[int] = mapped_column(Integer, default=0)  # 0 = Monday
+    send_time: Mapped[str] = mapped_column(String(5), default="09:00")  # HH:MM in `timezone`
+    timezone: Mapped[str] = mapped_column(String(64), default="Asia/Kolkata")
+    include_pdf: Mapped[bool] = mapped_column(Boolean, default=True)
+    sections: Mapped[dict] = mapped_column(JSON, default=dict)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ReportDelivery(Base):
+    """One email of one week's report. `dedupe_key` is unique per schedule: `scheduled:<week>` for the automatic
+    send (so a week is never queued twice, however many workers tick) or `manual:<client key>` for "send now"."""
+
+    __tablename__ = "report_deliveries"
+    __table_args__ = (
+        UniqueConstraint("schedule_id", "dedupe_key", name="uq_report_deliveries_schedule_dedupe"),
+        Index("ix_report_deliveries_status_next", "status", "next_attempt_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(UUID_LEN), primary_key=True, default=new_id)
+    schedule_id: Mapped[str] = mapped_column(ForeignKey("report_schedules.id", ondelete="CASCADE"), index=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True)
+    week_start: Mapped[date] = mapped_column(Date)
+    kind: Mapped[str] = mapped_column(String(16), default="scheduled")  # scheduled | manual | verification
+    dedupe_key: Mapped[str] = mapped_column(String(80))
+    # pending | processing | delivered | failed | no_data | unknown (outcome not known: not retried automatically)
+    status: Mapped[str] = mapped_column(String(12), default="pending")
+    recipient: Mapped[str] = mapped_column(String(254))
+    provider: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    claim_token: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    message_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    attempted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Report(Base):
@@ -190,12 +316,18 @@ class Report(Base):
 __all__ = [
     "Analysis",
     "Base",
+    "ComparisonNarrative",
+    "ReplyDraft",
     "Report",
+    "ReportDelivery",
+    "ReportSchedule",
+    "ReviewAspect",
     "ReviewResult",
     "Upload",
     "UploadRow",
     "Workspace",
     "WorkspaceSession",
+    "as_utc",
     "new_id",
     "utcnow",
 ]

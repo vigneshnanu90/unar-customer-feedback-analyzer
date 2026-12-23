@@ -1,7 +1,7 @@
-import { CheckCircle2, LoaderCircle, RotateCcw, ShieldCheck, ThumbsDown, ThumbsUp } from "lucide-react";
+import { ArrowLeftRight, CheckCircle2, Download, LoaderCircle, RotateCcw, ShieldCheck, ThumbsDown, ThumbsUp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import type { Report } from "@/api/client";
+import { reportPdfUrl, type Report } from "@/api/client";
 import { useReport, useRequestInsights, useWeeks } from "@/api/hooks";
 import { useActiveAnalysis } from "@/components/ActiveAnalysis";
 import { ModeBadge } from "@/components/StatusBadges";
@@ -13,6 +13,13 @@ import { FadeIn } from "@/creative/motion";
 import { useI18n } from "@/i18n/i18n";
 import type { MessageKey } from "@/i18n/strings";
 import { pctLabel } from "@/lib/utils";
+
+/** Monday a week earlier, as YYYY-MM-DD (dates are calendar days; computed in UTC to avoid DST drift). */
+function previousWeek(weekStart: string): string {
+  const d = new Date(`${weekStart}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 7);
+  return d.toISOString().slice(0, 10);
+}
 
 function ReviewChips({ ids, total }: { ids: string[]; total: number }) {
   const { t } = useI18n();
@@ -211,8 +218,23 @@ export function ReportsPage() {
                   end: formatDate(r.week_end, { day: "numeric", month: "long", year: "numeric" }),
                 })}
               </h2>
-              <div className="mt-2">
+              <div className="mt-2 flex flex-wrap items-center gap-2">
                 <ModeBadge mode={r.mode} />
+              </div>
+              {/* PDF works with or without insights: without them it is a statistics-only report. */}
+              <div className="mt-4 flex flex-wrap gap-2">
+                <Button variant="secondary" size="sm" asChild>
+                  <a href={reportPdfUrl(r.week_start, analysisId)} download>
+                    <Download aria-hidden="true" />
+                    {t("report.pdf")}
+                  </a>
+                </Button>
+                <Button variant="ghost" size="sm" asChild>
+                  <Link to={`/compare?mode=custom&week=${r.week_start}&against=${previousWeek(r.week_start)}`}>
+                    <ArrowLeftRight aria-hidden="true" />
+                    {t("report.compareLink")}
+                  </Link>
+                </Button>
               </div>
             </header>
 

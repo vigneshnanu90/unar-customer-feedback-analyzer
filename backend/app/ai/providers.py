@@ -5,6 +5,7 @@ cost guard that refuses the request before it is sent if its worst-case price ex
 """
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -13,6 +14,7 @@ from langchain_core.runnables import Runnable, RunnableLambda
 from pydantic import BaseModel
 
 from app.ai.fixture import fixture_insights_model, fixture_review_model
+from app.ai.fixture_intel import fixture_structured_model
 from app.ai.schemas import ReviewAnalysis, WeeklyInsights
 from app.config import Settings, get_settings
 
@@ -33,10 +35,21 @@ class Provider:
     mode: Literal["demo", "live"]
     review_model: Runnable[Any, Any]
     insights_model: Runnable[Any, Any]
+    # Structured model for any further output schema (replies, comparison wording, Ask Unar wording).
+    structured: Callable[[type[BaseModel]], Runnable[Any, Any]] | None = None
+
+
+def model_for(provider: Provider, schema: type[BaseModel]) -> Runnable[Any, Any]:
+    """The provider's structured model for `schema`. Demo providers fall back to the deterministic fixture."""
+    if provider.structured is not None:
+        return provider.structured(schema)
+    if provider.mode == "demo":
+        return fixture_structured_model(schema)
+    raise LiveAIDisabled(f"provider {provider.name!r} has no structured model for {schema.__name__}")
 
 
 def fixture_provider() -> Provider:
-    return Provider("fixture", "demo", fixture_review_model(), fixture_insights_model())
+    return Provider("fixture", "demo", fixture_review_model(), fixture_insights_model(), fixture_structured_model)
 
 
 def _secret_missing(value: Any) -> bool:
@@ -105,6 +118,13 @@ def _structured(llm: BaseChatModel, settings: Settings, **kwargs: Any) -> tuple[
     )
 
 
+def _structured_factory(llm: BaseChatModel, settings: Settings, **kwargs: Any
+                        ) -> Callable[[type[BaseModel]], Runnable[Any, Any]]:
+    def make(schema: type[BaseModel]) -> Runnable[Any, Any]:
+        return cost_guarded(llm.with_structured_output(schema, **kwargs), schema, settings)
+    return make
+
+
 def _temperature(settings: Settings) -> dict[str, Any]:
     return {"temperature": float(settings.ai_temperature)} if settings.ai_temperature.strip() else {}
 
@@ -128,7 +148,8 @@ def openai_provider(settings: Settings) -> Provider:
     # Function calling (not strict json_schema): the Pydantic length/enum constraints are enforced by Unar's
     # own validation and guardrails, and strict mode rejects some of them.
     review, insights = _structured(llm, settings, method="function_calling")
-    return Provider("openai:" + settings.openai_model, "live", review, insights)
+    return Provider("openai:" + settings.openai_model, "live", review, insights,
+                    _structured_factory(llm, settings, method="function_calling"))
 
 
 def gemini_provider(settings: Settings) -> Provider:  # pragma: no cover - requires approved credentials
@@ -147,7 +168,7 @@ def gemini_provider(settings: Settings) -> Provider:  # pragma: no cover - requi
         **_temperature(settings),
     )
     review, insights = _structured(llm, settings)
-    return Provider("gemini:" + settings.gemini_model, "live", review, insights)
+    return Provider("gemini:" + settings.gemini_model, "live", review, insights, _structured_factory(llm, settings))
 
 
 def get_provider(settings: Settings | None = None) -> Provider:

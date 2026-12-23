@@ -1,14 +1,57 @@
-import { CheckCircle2, Copy, RotateCcw, ShieldAlert, Star } from "lucide-react";
+import { CheckCircle2, Quote, RotateCcw, ShieldAlert, Star } from "lucide-react";
 import { useReview, useSetReviewStatus } from "@/api/hooks";
 import { CategoryLabel, ModeBadge, SentimentBadge, TriageBadge, UrgencyBadge } from "@/components/StatusBadges";
 import { ErrorState } from "@/components/States";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n/i18n";
 import type { MessageKey } from "@/i18n/strings";
-import { textLang } from "@/lib/utils";
+import type { Review } from "@/api/client";
+import { cn, textLang } from "@/lib/utils";
+import { ReplyPanel } from "./ReplyPanel";
+
+const ASPECT_TONE: Record<string, string> = {
+  positive: "border-positive-fg/30 bg-positive-bg text-positive-fg",
+  negative: "border-negative-fg/30 bg-negative-bg text-negative-fg",
+  neutral: "border-border bg-slate-100 text-muted",
+};
+
+/** Aspects the review mentions, each with the sentiment toward it and the quoted words it is based on. */
+function AspectList({ review }: { review: Review }) {
+  const { t } = useI18n();
+  if (review.state !== "done") return null;
+  const aspects = review.aspects ?? [];
+  return (
+    <section aria-labelledby="drawer-aspects">
+      <h3 id="drawer-aspects" className="mb-1.5 text-xs font-medium text-muted">
+        {t("drawer.aspects")}
+      </h3>
+      {!review.aspects_analysed ? (
+        <p className="text-xs text-muted">{t("drawer.aspectsLegacy")}</p>
+      ) : aspects.length === 0 ? (
+        <p className="text-xs text-muted">{t("drawer.aspectsNone")}</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {aspects.map((a) => (
+            <li key={a.category} className="flex flex-col gap-1">
+              <span className={cn("inline-flex w-fit items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium", ASPECT_TONE[a.sentiment])}>
+                {t(`category.${a.category}` as MessageKey)} · {t(`sentiment.${a.sentiment}` as MessageKey)}
+              </span>
+              <span className="flex gap-1.5 pl-1 text-xs text-muted" lang={textLang(a.evidence)}>
+                <Quote className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+                <span>
+                  <span className="sr-only">{t("drawer.evidence")}: </span>
+                  {a.evidence}
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 interface ReviewDrawerProps {
   reviewId: string | undefined;
@@ -35,20 +78,9 @@ function nextReviewControl(): HTMLElement | null {
 
 export function ReviewDrawer({ reviewId, analysisId, onClose }: ReviewDrawerProps) {
   const { t, formatDate } = useI18n();
-  const { notify } = useToast();
   const review = useReview(reviewId);
   const setStatus = useSetReviewStatus(analysisId);
   const r = review.data;
-
-  const copy = async () => {
-    if (!r?.suggested_reply) return;
-    try {
-      await navigator.clipboard.writeText(r.suggested_reply);
-      notify(t("drawer.copied"));
-    } catch {
-      /* clipboard unavailable: the text remains selectable */
-    }
-  };
 
   return (
     <Sheet
@@ -126,19 +158,9 @@ export function ReviewDrawer({ reviewId, analysisId, onClose }: ReviewDrawerProp
             </section>
           ) : null}
 
-          {r.suggested_reply ? (
-            <section aria-labelledby="drawer-reply" className="rounded-[var(--radius-md)] border border-primary-soft bg-primary-soft/40 p-4">
-              <h3 id="drawer-reply" className="text-xs font-semibold text-primary">
-                {t("drawer.reply")}
-              </h3>
-              <p className="mt-2 whitespace-pre-line text-sm leading-relaxed">{r.suggested_reply}</p>
-              <p className="mt-2 text-xs text-muted">{t("drawer.replyNote")}</p>
-              <Button variant="secondary" size="sm" className="mt-3" onClick={() => void copy()}>
-                <Copy aria-hidden="true" />
-                {t("drawer.copy")}
-              </Button>
-            </section>
-          ) : null}
+          <AspectList review={r} />
+
+          <ReplyPanel review={r} />
 
           {r.state === "done" ? (
             <div className="flex gap-2 border-t border-border pt-4">
