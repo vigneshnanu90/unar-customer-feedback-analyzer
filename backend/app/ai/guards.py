@@ -17,11 +17,28 @@ FORBIDDEN_REPLY = [
         r"\bcompensat",
         r"\bcashback\b",
         r"\bfree\s+(meal|order|food)\b",
-        r"\bwe\s+(have|'ve)\s+(already\s+)?(fixed|resolved|refunded|credited|replaced|fired|terminated|taken\s+action)",
+        r"\bwe(\s+have|'ve)\s+(already\s+)?(fixed|resolved|refunded|credited|replaced|fired|terminated|taken\s+action)",
         r"\b(has|have)\s+been\s+(fixed|resolved|refunded|credited|processed|replaced|terminated|fired)",
         r"\bwe\s+(fired|terminated|suspended)\b",
+        # Invented completed investigations: the restaurant has not checked anything when the reply is drafted.
+        r"\bwe(\s+have|\s+had|'ve|'d)\s+(already\s+)?(investigated|checked\s+(with|the)|spoken\s+to|identified|found\s+(that|the)|"
+        r"warned|retrained|disciplined)\b",
+        r"\b(after|on)\s+investigati(ng|on),?\s+we\b",
+        # A customer's report of illness is not a diagnosis; the reply must not confirm one or admit its cause.
+        r"\b(you|your\s+\w+)\s+(had|got|have|has|suffered(\s+from)?)\s+food\s+poisoning\b",
+        r"\b(our|the)\s+(food|meal|dish|chicken|biryani)\s+(caused|gave\s+you)\b",
+        r"\bdiagnos",
     )
 ]
+
+# Romanised Tamil (Tanglish) function words and verb endings that do not occur in English prose. Two or more in a
+# summary mean it was not translated. Dish names (parotta, dosa, biryani) are deliberately absent.
+TANGLISH_MARKERS = frozenset({
+    "romba", "rombha", "irundhuchu", "irunthuchu", "irukku", "iruku", "vandhuchu", "vanthuchu", "aachu", "achu",
+    "illa", "illai", "saapadu", "sapadu", "semma", "nalla", "konjam", "kooda", "aana", "thaan", "pannunga",
+    "pottanga", "varala", "pochu", "panni", "panniten", "sonnen", "keten", "mattum", "ellam", "enakku",
+})
+WORD = re.compile(r"[a-z]+")
 
 
 class GuardrailViolation(ValueError):
@@ -30,7 +47,7 @@ class GuardrailViolation(ValueError):
 
 def check_review_analysis(result: ReviewAnalysis) -> ReviewAnalysis:
     summary = result.summary.strip()
-    if TAMIL.search(summary):
+    if TAMIL.search(summary) or len(TANGLISH_MARKERS.intersection(WORD.findall(summary.lower()))) >= 2:
         raise GuardrailViolation("summary_not_english")
     if len(SENTENCE_SPLIT.split(summary)) != 1 or not summary.endswith((".", "!", "?")):
         raise GuardrailViolation("summary_not_one_sentence")

@@ -71,8 +71,11 @@ HIGH = {
     "safety": ["hair in", "insect", "cockroach", "worm", "glass", "plastic piece", "பூச்சி", "தலைமுடி", "முடி இருந்த"],
     "wrong_order": ["wrong order", "wrong item", "wrong food", "missing item", "not delivered", "never came",
                     "தவறான ஆர்டர்"],
-    "abuse": ["abuse", "abusive", "harass", "threat", "shouted", "misbehav", "thittinaanga", "thittunanga",
-              "திட்டினார்"],
+    # Tamil-script stems cover inflections: திட்ட (scold), மிரட்ட (threaten), அவமான (humiliate), கத்தி[ன] (shout),
+    # அடித்த (hit). "கத்தி" alone also means "knife", so only the verb forms are listed.
+    "abuse": ["abuse", "abusive", "harass", "threat", "shouted", "misbehav", "insult", "humiliat",
+              "thittinaanga", "thittunanga", "mirattunanga", "mirattinaanga", "kathunanga", "kaththunanga",
+              "திட்டின", "திட்டுன", "மிரட்ட", "மிரட்டின", "அவமான", "கத்தினா", "கத்தின", "அடித்தா"],
     "escalation": ["refund", "consumer court", "legal", "fssai", "chargeback", "police", "complaint to"],
 }
 

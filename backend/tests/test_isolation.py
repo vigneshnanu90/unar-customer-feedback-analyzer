@@ -30,6 +30,7 @@ def foreign_requests(ids):
         ("get", f"/api/v1/analyses/{a}/dashboard", None),
         ("get", f"/api/v1/analyses/{a}/weeks", None),
         ("get", f"/api/v1/analyses/{a}/report", None),
+        ("post", f"/api/v1/analyses/{a}/report/insights", None),
         ("post", f"/api/v1/analyses/{a}/retry", None),
         ("get", f"/api/v1/reviews/{r}", None),
         ("patch", f"/api/v1/reviews/{r}", {"status": "resolved"}),

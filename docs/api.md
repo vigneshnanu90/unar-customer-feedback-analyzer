@@ -35,7 +35,9 @@ curl -s -b jar.txt "$API/analyses/<analysis_id>/reviews?urgency=high&status=open
 # 6. Dashboard metrics and weekly report
 curl -s -b jar.txt $API/analyses/<analysis_id>/dashboard
 curl -s -b jar.txt $API/analyses/<analysis_id>/weeks
-curl -s -b jar.txt "$API/analyses/<analysis_id>/report?week_start=2026-12-14"
+curl -s -b jar.txt "$API/analyses/<analysis_id>/report?week_start=2026-12-14"          # numbers now; status says where the AI insights are
+curl -s -b jar.txt -X POST "$API/analyses/<analysis_id>/report/insights?week_start=2026-12-14"   # 202: queue insights (idempotent)
+# then poll the GET until status is ready, ai_unavailable or insufficient_data
 
 # 7. Resolve a review, then export everything
 curl -s -b jar.txt -X PATCH $API/reviews/<review_uuid> -H "Content-Type: application/json" -d '{"status": "resolved"}'

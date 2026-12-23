@@ -153,3 +153,55 @@ test.describe("AC-3 workspace isolation and localization", () => {
     await page.getByRole("group", { name: /Language|மொழி/ }).getByRole("button", { name: "EN" }).click();
   });
 });
+
+test.describe("PR3 drawer focus in a real browser", () => {
+  test("resolving in the urgent inbox removes the row; closing moves focus to the next review", async ({ page }, testInfo) => {
+    await startDemo(page);
+    await page.goto("/urgent");
+    const rows = testInfo.project.name === "mobile" ? page.locator("main ul li button") : page.locator("tbody tr td button");
+    await expect(rows.first()).toBeVisible();
+    const before = await rows.count();
+    expect(before).toBeGreaterThan(1);
+    const opener = rows.first();
+    const openedKey = await opener.getAttribute("data-focus-key");
+    await opener.focus();
+    await page.keyboard.press("Enter");
+    const drawer = page.getByRole("dialog");
+    await expect(drawer).toBeVisible();
+    await drawer.getByRole("button", { name: "Mark resolved" }).click();
+    await expect(drawer.getByRole("button", { name: "Reopen" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+    // The resolved review leaves the open-only inbox, so focus must land on another review control, not <body>.
+    await expect(page.locator(`[data-focus-key="${openedKey}"]:visible`)).toHaveCount(0);
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement?.closest("[data-review-list]") !== null && document.activeElement?.hasAttribute("data-focus-key")))
+      .toBe(true);
+  });
+});
+
+test.describe("PR3 asynchronous weekly report", () => {
+  test("insights move from queued to ready without a manual refresh, and the API never blocks", async ({ page }) => {
+    await startDemo(page);
+    const id = await page.evaluate(() => window.localStorage.getItem("unar.analysis"));
+    const seen = new Set<string>();
+    page.on("response", async (r) => {
+      if (/\/report(\?|$)|\/report\/insights/.test(r.url()) && r.ok()) {
+        try {
+          seen.add((await r.json()).status);
+        } catch {
+          /* not JSON */
+        }
+      }
+    });
+    await page.goto("/reports");
+    await expect(page.getByRole("heading", { name: "Verified numbers" })).toBeVisible(); // numbers render before AI prose
+    const actions = page.locator("section[aria-labelledby='actions-heading'] ol > li");
+    await expect(actions).toHaveCount(3, { timeout: 60_000 });
+    expect(seen.has("ready")).toBe(true);
+    expect([...seen].every((s) => ["not_started", "pending", "processing", "ready"].includes(s))).toBe(true);
+    // GET is read-only and returns the cached job; repeating the request does not start another generation.
+    const again = await (await page.request.post(`/api/v1/analyses/${id}/report/insights`)).json();
+    expect(again.status).toBe("ready");
+  });
+});

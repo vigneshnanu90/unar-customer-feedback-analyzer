@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     ai_max_retries: int = Field(default=2, alias="UNAR_AI_MAX_RETRIES")
     ai_backoff_seconds: float = Field(default=1.0, alias="UNAR_AI_BACKOFF_SECONDS")
     ai_max_cost_usd: float = Field(default=0.05, alias="UNAR_AI_MAX_COST_USD")
+    # Ceiling for one whole weekly-insights job: every chunk, each with all its allowed attempts (worst case).
+    ai_max_report_cost_usd: float = Field(default=0.25, alias="UNAR_AI_MAX_REPORT_COST_USD")
     lease_seconds: int = Field(default=120, alias="UNAR_LEASE_SECONDS")
 
     @field_validator("*", mode="before")

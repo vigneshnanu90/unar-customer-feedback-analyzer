@@ -10,6 +10,10 @@ import { useI18n } from "@/i18n/i18n";
 import { cn, textLang } from "@/lib/utils";
 
 const col = createColumnHelper<Review>();
+// Module-level so the table sees the same references on every render.
+const NO_REVIEWS: Review[] = [];
+const coreRowModel = getCoreRowModel<Review>();
+const getRowId = (r: Review) => r.id;
 
 interface ReviewListProps {
   page: ReviewPage | undefined;
@@ -36,6 +40,7 @@ export function ReviewList({ page, loading, onOpen, onPage, activeId }: ReviewLi
           return (
             <button
               type="button"
+              data-focus-key={r.id}
               onClick={() => onOpenRef.current(r.id)}
               className="block w-full max-w-[34rem] text-left focus-visible:outline-2"
             >
@@ -67,7 +72,11 @@ export function ReviewList({ page, loading, onOpen, onPage, activeId }: ReviewLi
     [t, formatDate],
   );
 
-  const table = useReactTable({ data: page?.items ?? [], columns, getCoreRowModel: getCoreRowModel(), getRowId: (r) => r.id });
+  // TanStack Table v8 returns functions the React Compiler cannot memoize, so the plugin flags every useReactTable()
+  // call by name. Unar does not run the compiler (plain @vitejs/plugin-react); columns are memoized by hand above,
+  // rows keep their DOM nodes via getRowId, and filtering, sorting and paging happen on the server.
+  // eslint-disable-next-line react-hooks/incompatible-library -- known TanStack Table v8 limitation, see above
+  const table = useReactTable({ data: page?.items ?? NO_REVIEWS, columns, getCoreRowModel: coreRowModel, getRowId });
 
   if (loading && !page) {
     return (
@@ -82,13 +91,13 @@ export function ReviewList({ page, loading, onOpen, onPage, activeId }: ReviewLi
 
   const pages = Math.max(1, Math.ceil(page.total / page.page_size));
   return (
-    <div className={cn("flex flex-col gap-3", loading && "opacity-70 transition-opacity")} aria-busy={loading}>
+    <div className={cn("flex flex-col gap-3", loading && "opacity-70 transition-opacity")} aria-busy={loading} data-review-list>
       <p className="text-xs text-muted" role="status">
         {t("reviews.count", { total: formatNumber(page.total) })}
       </p>
 
       {/* Desktop table */}
-      <Card className="hidden overflow-x-auto md:block" tabIndex={0} role="region" aria-label={t("reviews.title")}>
+      <Card className="relative hidden overflow-x-auto md:block" tabIndex={0} role="region" aria-label={t("reviews.title")}>
         <table className="w-full text-left">
           <thead className="border-b border-border bg-slate-50/70 text-xs text-muted">
             {table.getHeaderGroups().map((hg) => (
@@ -128,6 +137,7 @@ export function ReviewList({ page, loading, onOpen, onPage, activeId }: ReviewLi
           <li key={r.id}>
             <button
               type="button"
+              data-focus-key={r.id}
               onClick={() => onOpen(r.id)}
               className="w-full rounded-[var(--radius-md)] border border-border bg-surface p-3.5 text-left shadow-[var(--shadow-card)]"
             >

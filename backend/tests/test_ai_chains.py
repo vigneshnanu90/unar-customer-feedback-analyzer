@@ -6,7 +6,7 @@ import pytest
 from langchain_core.runnables import RunnableLambda
 
 from app.ai.classify import build_classify_chain, classify_batch, prompt_inputs
-from app.ai.fixture import classify_text, detect_language
+from app.ai.fixture import classify_text, detect_language, urgent_signal
 from app.ai.guards import GuardrailViolation, check_insights, check_review_analysis
 from app.ai.insights import generate_insights
 from app.ai.providers import LiveAIDisabled, Provider, fixture_provider, get_provider, live_gate_problems
@@ -62,6 +62,23 @@ def test_golden_illness_high_without_causation():
 ])
 def test_abuse_and_refund_escalation_are_high(text):
     assert run_one(text, 1).urgency == "high"
+
+
+@pytest.mark.parametrize("text", [
+    "சர்வர் எங்களை மிரட்டினார், மிகவும் பயமாக இருந்தது.",        # threatened
+    "கேஷியர் எல்லோர் முன்னும் எங்களை அவமானமாகப் பேசினார்.",      # humiliated
+    "மேனேஜர் எங்கள் மேல் கத்தினார்.",                               # shouted
+    "Counter la irundha anna romba kathunanga, mirattunanga.",      # Tanglish: shouted, threatened
+    "The cashier insulted my mother in front of everyone.",
+])
+def test_abuse_in_tamil_and_tanglish_inflections_is_high(text):
+    assert run_one(text, 1).urgency == "high"
+
+
+def test_tamil_knife_and_could_not_are_not_abuse_or_hair():
+    # "கத்தி" also means knife and "முடியவில்லை" means "could not": neither is a HIGH signal on its own.
+    assert urgent_signal("கத்தியால் நறுக்கிய வெங்காயம் சுவையாக இருந்தது.") is None
+    assert urgent_signal("ஆப்பில் ஆர்டர் செய்ய முடியவில்லை.") is None
 
 
 def test_language_detection():
@@ -377,3 +394,57 @@ def test_insight_prose_may_repeat_real_ids_and_dish_numbers_but_not_metrics():
                      "Customers liked the chicken 99.", "Seen in review UNR-99-0001."):
         with pytest.raises(GuardrailViolation):
             check_insights(insights(invented), items, require_actions=False)
+
+
+# --- PR #3 guardrail gaps -------------------------------------------------------------------------------------------
+
+def _analysis(**over):
+    base = {"sentiment": "negative", "category": "delivery", "urgency": "medium", "language": "Tanglish",
+            "summary": "Customer reported that the delivery was very late.",
+            "suggested_reply": "We are sorry your order was late. "
+                               "Please share your order details so we can look into it."}
+    return ReviewAnalysis.model_validate({**base, **over})
+
+
+@pytest.mark.parametrize("summary", [
+    "Delivery romba late ah vandhuchu.",
+    "Saapadu nalla irundhuchu but the bill was high.",
+])
+def test_untranslated_tanglish_summary_is_rejected(summary):
+    with pytest.raises(GuardrailViolation, match="summary_not_english"):
+        check_review_analysis(_analysis(summary=summary))
+
+
+@pytest.mark.parametrize("summary", [
+    "Customer enjoyed the kothu parotta but found the salna bland.",
+    "Customer said the illa ward branch delivered on time.",  # one marker-like token alone is not enough
+])
+def test_english_summaries_with_dish_names_pass(summary):
+    assert check_review_analysis(_analysis(summary=summary)).summary == summary
+
+
+@pytest.mark.parametrize("reply", [
+    "We have investigated and found the rider was at fault. Sorry!",
+    "We've spoken to the staff member involved and this will not happen again.",
+    "We've already fixed the problem with the rider.",
+    "After investigating, we found the chicken was undercooked.",
+    "We are sorry you got food poisoning from our biryani.",
+    "We are sorry our chicken caused this. Please share your order details.",
+])
+def test_replies_inventing_investigations_or_diagnoses_are_rejected(reply):
+    with pytest.raises(GuardrailViolation):
+        check_review_analysis(_analysis(suggested_reply=reply))
+
+
+@pytest.mark.parametrize("reply", [
+    "We are very sorry to hear you felt unwell. Please share your order details so our team can look into it.",
+    "We take reports of food poisoning seriously. Please contact us with your order details.",
+    "Thank you for the kind words about our staff. We hope to serve you again soon.",
+    "We will check with our kitchen team. Please share your order details.",
+])
+def test_natural_safe_replies_still_pass(reply):
+    assert check_review_analysis(_analysis(suggested_reply=reply)).suggested_reply == reply
+
+
+def test_critical_complaint_is_high_despite_positive_wording():
+    assert run_one("The food was amazing and the staff lovely, but there was glass in my biryani.", 4).urgency == "high"

@@ -48,8 +48,25 @@ frontend/src/
 
 1. `POST /uploads` → `services/csv_validation.py` parses with `csv` (utf-8-sig), validates per row, stores `uploads` + valid `upload_rows`, returns preview and exclusions.
 2. `POST /analyses` → creates `analyses` (queued) and one `review_results` row per valid upload row (`state=pending`) in one transaction. Idempotency by key and by upload.
-3. Worker loop → picks an analysis in `queued|running`, re-verifies it still exists in its workspace, claims up to 20 rows (`pending`, or `processing` with expired lease), runs chain 1 with max concurrency 5, commits each valid row independently, marks rows that exhaust retries as `failed` (`needs_review`). Finalizes `completed | partial | failed`.
-4. Reads → reviews, dashboard (pandas), weeks, report (pandas numbers + chain 2 prose, cached per week), export.
+3. Worker loop → first runs one queued weekly-report job, if any, then picks an analysis in `queued|running` and re-verifies it still exists in its workspace. It claims up to 20 rows (`pending`, or `processing` with an expired lease) under a fresh claim token. It runs chain 1 with max concurrency 5 and commits each row as soon as its result arrives. Rows that exhaust retries are marked `failed` (`needs_review`). Finalizes `completed | partial | failed`.
+4. Reads → reviews, dashboard (pandas), weeks, report (pandas numbers on every read + chain 2 prose from the week's job), export.
+
+### Worker ownership
+
+- **Claim token.** Each claim writes a new UUID to `review_results.claim_token`. Every later write or lease renewal is a conditional `UPDATE … WHERE claim_token = mine AND state = 'processing'` and also checks that the analysis is still active. A worker whose lease expired and whose rows were reclaimed, retried or deleted therefore cannot overwrite them; its late result is dropped.
+- **Lease renewal.** A heartbeat thread renews the batch's leases every `UNAR_LEASE_SECONDS / 3`, so a slow model call does not let another worker reclaim a row that is still being processed. Rows whose renewal fails are treated as lost and are not written.
+- **Shutdown.** On a stop signal, rows not yet started are released back to `pending`. Finalization locks the analysis row (`SELECT … FOR UPDATE`, active statuses only), and so does `retry_failed`, so a stale finalizer cannot overwrite a retry.
+- **Guarantees.** Results are stored at most once per row. Model calls are *at least once*: after a crash or an expired lease, a row whose call had already been sent may be sent again, and the provider may bill both. A timed-out attempt is abandoned, not cancelled.
+
+### Weekly report lifecycle
+
+- The `reports` row for an analysis and week is the job. Its statuses are `pending → processing → ready | failed`; the API reports `not_started` when no job exists and `ai_unavailable` for `failed`.
+- **Reading.** `GET …/report` never calls a model. It recomputes the verified numbers and returns the job's state.
+- **Requesting.** `POST …/report/insights` (202) queues a job. It is keyed by a fingerprint of the week's analysed rows, the provider and `PROMPT_VERSION`. Repeating the request while that job is pending, processing or ready does nothing. A failed job, or one whose data has changed (for example after a review retry), is re-queued with a new claim token, so a worker still running the obsolete job cannot publish.
+- **Worker.** It claims with a lease and renews it while generating. It publishes only if it still holds the token. After `MAX_CLAIMS = 3` claims the job is marked `failed` (`abandoned`) instead of looping.
+- **Cost.** Before any model call, the whole report's worst case (all chunks, all retries) is checked against `UNAR_AI_MAX_REPORT_COST_USD`. Over the ceiling, nothing is sent and the job fails with `cost_ceiling`.
+- **Frontend.** The page polls every 2 s at first, backing off to 10 s, and stops in a terminal state. A response for an earlier week never replaces the current one.
+- Reports cached before this change keep `prompt_version = 1` and their original fingerprint, so they are served as-is after the upgrade.
 5. Retention → worker purges workspaces' uploads / analyses older than 30 days, and sessions past expiry, once per hour.
 
 ## AI workflows

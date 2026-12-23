@@ -15,6 +15,7 @@ python -m mypy app --ignore-missing-imports
 ```
 
 - Tests use a fresh SQLite database per test by default. To run them on PostgreSQL, as CI does, set `UNAR_TEST_DATABASE_URL=postgresql+psycopg://user:pass@host:5432/dbname`.
+- Concurrency tests (claim races, 4 workers over 500 rows, concurrent finalizers, retries, duplicate submissions and report requests) are marked `postgres` and skipped on SQLite, which cannot run them faithfully.
 - The suite forces the demo provider, removes AI key variables and ignores `backend/.env`.
 
 | File | Covers |
@@ -42,14 +43,18 @@ npm run build       # production build
 
 ## B. Demo-provider evaluation (offline)
 
-[`tests/product/ai_eval.py`](../tests/product/ai_eval.py) scores the deterministic demo classifier and the guardrails against a hand-labelled synthetic golden set. The set has a tuning subset plus held-out cases in English, Tamil and Tanglish, along with prompt-injection and reply-guardrail cases.
+[`tests/product/ai_eval.py`](../tests/product/ai_eval.py) runs the application's own classification pipeline over two sets:
+- a 304-review synthetic multilingual benchmark (English, Tamil and Tanglish; dev and held-out splits; provisional labels);
+- the 40-case legacy regression set.
+
+It scores each metric separately and per language, and checks the guardrails against unsafe model outputs. The dataset, label policy, metrics and current baseline are in [docs/ai-evaluation.md](ai-evaluation.md).
 
 ```bash
 backend/.venv/bin/python tests/product/ai_eval.py      # Windows: backend\.venv\Scripts\python tests\product\ai_eval.py
 ```
 
-- It reports field accuracy, high-urgency recall, guardrail block rate and English-summary rate, and writes `reports/quality/ai-evaluation.md` (git-ignored).
-- It exits with code 1 if a threshold fails.
+- It writes `reports/quality/ai-evaluation.md`, `ai-evaluation.json` and a reviewer sheet `human-review.csv` (all git-ignored).
+- It exits with code 1 if a hard gate fails (guardrail block rate below 100%) or a fixture metric falls below [`fixture-baseline.json`](../tests/product/eval/fixture-baseline.json).
 - It measures the demo provider only. It says nothing about a live model.
 
 ## C. Live AI evaluation (paid, opt-in)
@@ -58,7 +63,7 @@ backend/.venv/bin/python tests/product/ai_eval.py      # Windows: backend\.venv\
 backend/.venv/bin/python tests/product/ai_eval.py --live
 ```
 
-This runs the same golden set through the provider configured in `backend/.env`.
+This runs the same benchmark and legacy set through the provider configured in `backend/.env`. Only the hard gates apply to live runs.
 
 - It prints the worst-case cost and asks for confirmation (`--yes` skips the prompt).
 - It writes `reports/quality/ai-evaluation-live.md`.
@@ -75,7 +80,7 @@ This runs the same golden set through the provider configured in `backend/.env`.
 
 ## E. Browser end-to-end verification
 
-[`tests/product/e2e/journeys.spec.ts`](../tests/product/e2e/journeys.spec.ts) contains 9 user journeys, each run in a desktop and a mobile viewport:
+[`tests/product/e2e/journeys.spec.ts`](../tests/product/e2e/journeys.spec.ts) contains 11 user journeys, each run in a desktop and a mobile viewport:
 
 - the demo run;
 - an upload with exclusions;
@@ -85,9 +90,13 @@ This runs the same golden set through the provider configured in `backend/.env`.
 - the weekly report;
 - export and delete;
 - workspace isolation;
-- the Tamil toggle.
+- the Tamil toggle;
+- drawer focus after the opened review leaves the list (resolved in the urgent inbox);
+- the asynchronous weekly report, from queued to ready without a refresh.
 
-Every page is checked with axe-core against WCAG 2.2 AA rules.
+[`responsive.spec.ts`](../tests/product/e2e/responsive.spec.ts) opens every main page at 360, 390, 768, 1024 and 1440 px wide, and the Tamil interface at 360 px. Each page must not scroll horizontally and must have one `h1`.
+
+Every page is checked with axe-core against WCAG 2.2 AA rules, including target size.
 
 Requirements:
 - Microsoft Edge installed (the config uses the `msedge` channel);
@@ -103,8 +112,8 @@ Playwright starts its own API on port 8010 (running migrations first) and a Vite
 
 ## Continuous integration
 
-The [product workflow](../.github/workflows/product.yml) runs on every push to `main` and on pull requests. It does not run the browser tests or the AI evaluations, and it never deploys.
+The [product workflow](../.github/workflows/product.yml) runs on every push to `main` and on pull requests. It does not run the browser tests or the live AI evaluation, and it never deploys.
 
-- **Backend job** (PostgreSQL 16 service): install from lockfiles, ruff, mypy, migrations up and down, pytest with coverage of at least 80%.
-- **Frontend job:** `npm ci`, typecheck, lint, Vitest, build.
+- **Backend job** (PostgreSQL 16 service): install from lockfiles, ruff, mypy, migrations up and down, pytest with coverage of at least 80%, the offline AI evaluation (hard gates plus the fixture regression baseline), and a check that `contracts/openapi.json` matches the app.
+- **Frontend job:** `npm ci`, a check that the generated `src/api/schema.ts` matches the contract, typecheck, lint, Vitest, build.
 - **Compose job:** `docker compose config` validation.

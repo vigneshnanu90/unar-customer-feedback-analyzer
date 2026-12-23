@@ -44,6 +44,7 @@ Drilled on 2026-12-23 on a local PostgreSQL 16 container with synthetic data: th
 | Symptom | Action |
 |---|---|
 | Job stuck in `running` | Check `worker` is up. Rows with expired leases resume automatically; restart the worker. |
+| Weekly report stays on "Insights are queued" or "Writing insights" | The worker runs report jobs. Check it is up. A job claimed three times without finishing is marked failed (`abandoned`); use **Retry** on the report page. Over `UNAR_AI_MAX_REPORT_COST_USD` the job fails with `cost_ceiling` and no call is made. |
 | Many `needs_review` rows (`rate_limited`) | Live provider quota. Wait, then `POST /analyses/{id}/retry`. Lower `UNAR_AI_MAX_CONCURRENCY`. |
 | `503 live_ai_disabled` | Expected until the owner enables live AI (see "Enabling live AI" below). The response lists every missing setting. |
 | Database unreachable (`/health/ready` 503) | `docker compose ... up -d db`, check volume, restore from dump if corrupted. |

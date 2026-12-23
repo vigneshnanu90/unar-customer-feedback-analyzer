@@ -1,7 +1,9 @@
 """Resumable analysis worker: `python -m app.worker`.
 
-Safe to stop at any time (Ctrl+C or container stop): rows in flight keep a lease and are resumed by the next
-worker after the lease expires. Also purges data past the retention window once an hour.
+Safe to stop at any time (Ctrl+C or container stop): on a stop signal the worker sends no new reviews to the model,
+saves the ones already in flight, and hands unstarted rows back at once. If the process is killed outright, rows in
+flight keep their lease and are resumed by the next worker after it expires.
+Also purges data past the retention window once an hour.
 """
 
 import logging
@@ -12,6 +14,7 @@ import time
 from app import db as dbmod
 from app.config import get_settings
 from app.services.processing import process_once
+from app.services.report_jobs import process_report_once
 from app.services.retention import purge_expired
 
 log = logging.getLogger("unar.worker")
@@ -31,7 +34,8 @@ def run(stop: threading.Event) -> None:
                     result = purge_expired(db, settings.retention_days)
                 log.info("retention purge: %s", result)
                 last_purge = time.monotonic()
-            if not process_once(factory, settings):
+            # Report insights first: a user is waiting on the page; review batches are resumable background work.
+            if not process_report_once(factory, settings) and not process_once(factory, settings, stop=stop):
                 stop.wait(settings.worker_poll_seconds)
         except Exception:
             log.exception("worker iteration failed; retrying")

@@ -7,6 +7,7 @@ from app.ai.fixture import _fixture_classify, fixture_insights_model
 from app.ai.providers import Provider
 from app.config import Settings
 from app.services.processing import drain, process_once
+from app.services.report_jobs import drain_reports
 from tests.conftest import sample_bytes
 
 FAST = Settings(UNAR_AI_BACKOFF_SECONDS=0, UNAR_AI_TIMEOUT_SECONDS=0.5)
@@ -60,3 +61,16 @@ def failing_provider(fail_when, error: BaseException | str = "RATE") -> Provider
         return _fixture_classify(prompt)
 
     return Provider("fixture", "demo", RunnableLambda(model), fixture_insights_model())
+
+
+def run_reports(settings: Settings = FAST) -> int:
+    return drain_reports(dbmod.session_factory(), settings)
+
+
+def ready_report(client, analysis_id: str, week_start: str | None = None, settings: Settings = FAST) -> dict:
+    """Request insights (POST), let the worker run the job, then read the report (GET)."""
+    params = {"week_start": week_start} if week_start else {}
+    queued = client.post(f"/api/v1/analyses/{analysis_id}/report/insights", params=params)
+    assert queued.status_code == 202, queued.text
+    run_reports(settings)
+    return client.get(f"/api/v1/analyses/{analysis_id}/report", params=params).json()

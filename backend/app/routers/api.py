@@ -30,7 +30,7 @@ from app.schemas import (
 from app.services import analyses as analyses_svc
 from app.services import reviews as reviews_svc
 from app.services.dashboard import build_dashboard
-from app.services.reports import build_report, list_weeks
+from app.services.reports import build_report, list_weeks, request_insights
 from app.services.uploads import create_upload, get_upload, upload_out
 
 ERRORS: dict[int | str, dict[str, Any]] = {code: {"model": ErrorResponse} for code in (401, 404, 409, 413, 422, 503)}
@@ -217,5 +217,17 @@ def report_weeks(analysis_id: str, me: Me, db: DB) -> list[WeekOut]:
 
 @router.get("/analyses/{analysis_id}/report", response_model=ReportOut, tags=["reports"])
 def weekly_report(analysis_id: str, me: Me, db: DB, week_start: date | None = None) -> ReportOut:
-    """Weekly report for a Monday–Sunday week (India time). Numbers from pandas; prose from chain 2."""
+    """Weekly report for a Monday–Sunday week (India time). Read-only: never calls a model.
+
+    The verified numbers are recomputed with pandas on every read. `status` says where the AI insights are:
+    `not_started` (request them with POST .../report/insights), `pending`, `processing`, `ready`,
+    `ai_unavailable` (failed: the numbers are still exact; POST again to retry) or `insufficient_data`."""
     return build_report(db, analyses_svc.get_analysis(db, me, analysis_id), week_start)
+
+
+@router.post("/analyses/{analysis_id}/report/insights", response_model=ReportOut, status_code=status.HTTP_202_ACCEPTED,
+             tags=["reports"])
+def request_report_insights(analysis_id: str, me: Me, db: DB, week_start: date | None = None) -> ReportOut:
+    """Queue AI insights for the week's current data. Idempotent: repeating it while a job for the same data is
+    queued, running or ready changes nothing. Re-queues a failed job (manual retry) or one whose data changed."""
+    return request_insights(db, analyses_svc.get_analysis(db, me, analysis_id), week_start)

@@ -238,7 +238,8 @@ class ReportOut(BaseModel):
     week_start: date
     week_end: date
     timezone: str
-    status: Literal["ready", "insufficient_data", "ai_unavailable"]
+    # Insights state. The verified numbers are always present and exact, whatever this says.
+    status: Literal["not_started", "pending", "processing", "ready", "insufficient_data", "ai_unavailable"]
     mode: Literal["demo", "live"]
     provider: str
     verified: VerifiedNumbers

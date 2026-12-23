@@ -1,7 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { drawerTransition, useMotionPrefs } from "@/creative/motion";
 import { cn } from "@/lib/utils";
 
@@ -13,25 +13,68 @@ interface SheetProps {
   closeLabel: string;
   side?: "right" | "left";
   className?: string;
+  /**
+   * Identifies the control that opened the sheet (matched against `data-focus-key` on that control). Used when the
+   * original control was re-rendered or removed while the sheet was open, e.g. a resolved review leaving the inbox.
+   */
+  returnFocusKey?: string;
+  /** Where focus goes when the opener no longer exists. Defaults to the page's main landmark. */
+  fallbackFocus?: () => HTMLElement | null;
   children: ReactNode;
 }
 
-/** Accessible side panel: focus trap, Esc to close, focus returns to the trigger (Radix Dialog). */
-export function Sheet({ open, onOpenChange, title, description, closeLabel, side = "right", className, children }: SheetProps) {
+const isUsable = (el: Element | null | undefined): el is HTMLElement =>
+  el instanceof HTMLElement && el.isConnected && !el.closest("[inert]") && (el.checkVisibility?.() ?? true);
+
+function findByKey(key: string | undefined): HTMLElement | null {
+  if (!key) return null;
+  for (const el of document.querySelectorAll<HTMLElement>("[data-focus-key]")) {
+    if (el.dataset.focusKey === key && isUsable(el)) return el;
+  }
+  return null;
+}
+
+/** Accessible side panel: focus trap, Esc to close, focus returns to the control that opened it (Radix Dialog). */
+export function Sheet({
+  open, onOpenChange, title, description, closeLabel, side = "right", className, returnFocusKey, fallbackFocus, children,
+}: SheetProps) {
   const { reduced } = useMotionPrefs();
   const offset = side === "right" ? "100%" : "-100%";
-  // Opened from table rows/cards (not a Radix Trigger), so remember the opener ourselves: while the sheet is
-  // closed, track the last focused element; on close, return focus to it. Independent of Radix event timing
-  // and of StrictMode's double mount.
-  const returnTo = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    if (open) return;
-    const track = (event: FocusEvent) => {
-      if (event.target instanceof HTMLElement) returnTo.current = event.target;
-    };
-    document.addEventListener("focusin", track);
-    return () => document.removeEventListener("focusin", track);
-  }, [open]);
+  const contentRef = useRef<HTMLDivElement>(null);
+  // The sheet is opened from table rows and cards rather than a Radix Trigger, so it records its opener itself.
+  // A layout effect runs before Radix's FocusScope moves focus into the sheet (a passive effect), so
+  // document.activeElement is still the control the user activated. Re-running under StrictMode is harmless.
+  const opener = useRef<HTMLElement | null>(null);
+  const openerKey = useRef<string | undefined>(undefined);
+  const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (open && !wasOpen.current) {
+      const active = document.activeElement;
+      const inside = active instanceof Node && contentRef.current?.contains(active);
+      opener.current = active instanceof HTMLElement && active !== document.body && !inside ? active : null;
+    }
+    if (open && returnFocusKey) openerKey.current = returnFocusKey;
+    wasOpen.current = open;
+  }, [open, returnFocusKey]);
+
+  // Called by Radix once the sheet has unmounted (onCloseAutoFocus). Prefer the exact opener; if it was replaced or
+  // removed while the sheet was open, use the control with the same key, then the caller's fallback, then <main>.
+  const restoreFocus = () => {
+    const exact = opener.current;
+    const keyed = openerKey.current;
+    // With a key, the opener must carry that key: a click on a table row's empty cell leaves focus wherever it was
+    // before, which is not the control the user meant.
+    const exactOk = isUsable(exact) && (!keyed || exact.dataset.focusKey === keyed);
+    const target =
+      (exactOk ? exact : null) ??
+      findByKey(keyed) ??
+      fallbackFocus?.() ??
+      document.getElementById("main");
+    opener.current = null;
+    openerKey.current = undefined;
+    target?.focus();
+  };
+
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <AnimatePresence>
@@ -51,17 +94,11 @@ export function Sheet({ open, onOpenChange, title, description, closeLabel, side
               forceMount
               onCloseAutoFocus={(e) => {
                 e.preventDefault();
-                const opener = returnTo.current;
-                if (!opener?.isConnected) return;
-                opener.focus();
-                // A re-render right after closing (e.g. the list refreshing a resolved review) can drop focus
-                // to <body>; restore it once on the next frame.
-                requestAnimationFrame(() => {
-                  if (document.activeElement === document.body && opener.isConnected) opener.focus();
-                });
+                restoreFocus();
               }}
             >
               <motion.div
+                ref={contentRef}
                 className={cn(
                   "fixed top-0 z-50 flex h-full w-full max-w-[560px] flex-col bg-surface shadow-[var(--shadow-drawer)] focus:outline-none",
                   side === "right" ? "right-0" : "left-0",

@@ -34,7 +34,8 @@ All operations below are workspace-member only (the session's workspace).
 | `GET /analyses/{id}/export` | Excel-safe UTF-8 BOM CSV | 200 `text/csv` | 401; 404 |
 | `GET /analyses/{id}/dashboard` | pandas metrics, optional `date_from`/`date_to` | 200 `Dashboard` | 401; 404 |
 | `GET /analyses/{id}/weeks` | Weeks (Mon–Sun, Asia/Kolkata) with row counts | 200 `[Week]` | 401; 404 |
-| `GET /analyses/{id}/report?week_start=YYYY-MM-DD` | Weekly report (cached per week) | 200 `Report` | 401; 404; 422 week_start not a Monday |
+| `GET /analyses/{id}/report?week_start=YYYY-MM-DD` | Weekly report. Read-only: verified numbers recomputed on every read, AI insights from the week's job. Never calls a model | 200 `Report` | 401; 404; 422 week_start not a Monday |
+| `POST /analyses/{id}/report/insights?week_start=YYYY-MM-DD` | Queue AI insights for the week's current data. Idempotent: no new job while one for the same data is pending, processing or ready; re-queues a failed job or one whose data changed | 202 `Report` | 401; 404; 422 week_start not a Monday |
 | `GET /reviews/{id}` | Source, six fields, status | 200 `Review` | 401; 404 |
 | `PATCH /reviews/{id}` `{status: open\|resolved}` | Resolve / reopen. Never changes urgency | 200 `Review` | 401; 404; 409 row not analysed |
 
@@ -58,7 +59,7 @@ Required header: `review_id,date,platform,rating,review_text` (order free, case-
 - `AnalysisStatus {id, status, total, done, failed, pending, processing, progress, reconciled}` where `reconciled ⇔ done + failed + pending + processing = total`
 - `Review {id, analysis_id, review_id, date, platform, rating, review_text, state: pending|processing|done|failed, sentiment, category, urgency, language, summary, suggested_reply, status: open|resolved|needs_review|pending, attempts, last_error, resolved_at}`
 - `Dashboard {analysis_id, date_from, date_to, totals{uploaded, analysed, failed, pending}, mean_rating{value, denominator}, sentiment[], category[], platform[], language[], urgency[], daily[], urgent{high_open, high_resolved, high_total}, denominators{…}}` — every distribution item is `{key, count, pct}` with `pct` over the stated denominator.
-- `Report {analysis_id, week_start, week_end, timezone, status: ready|insufficient_data|ai_unavailable, mode, provider, verified{…pandas numbers…}, complaints[{title, explanation, review_ids[], count}], praises[…], actions[{action, rationale, review_ids[]}], generated_at}`
+- `Report {analysis_id, week_start, week_end, timezone, status: not_started|pending|processing|ready|insufficient_data|ai_unavailable, mode, provider, verified{…pandas numbers…}, complaints[{title, explanation, review_ids[], count}], praises[…], actions[{action, rationale, review_ids[]}], generated_at}`
 
 ## AI contract
 

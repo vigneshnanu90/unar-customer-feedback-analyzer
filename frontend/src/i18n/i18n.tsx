@@ -53,15 +53,32 @@ export function I18nProvider({ children, locale: forced }: { children: ReactNode
       locale,
       setLocale,
       t: (key, vars) => interpolate(DICTS[locale][key] ?? en[key], vars),
-      formatNumber: (n, opts) => new Intl.NumberFormat(tag, opts).format(n),
-      formatDate: (iso, opts) =>
-        new Intl.DateTimeFormat(tag, opts ?? { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }).format(
-          new Date(iso.length === 10 ? `${iso}T00:00:00+05:30` : iso),
-        ),
+      formatNumber: (n, opts) => numberFormat(tag, opts).format(n),
+      formatDate: (iso, opts) => dateFormat(tag, opts ?? DEFAULT_DATE).format(new Date(iso.length === 10 ? `${iso}T00:00:00+05:30` : iso)),
     };
   }, [locale, setLocale]);
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+}
+
+// Constructing an Intl formatter costs far more than formatting with one (it was ~300 ms of CPU while rendering the
+// dashboard on a throttled phone profile), so formatters are cached per locale tag and option set.
+const DEFAULT_DATE: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" };
+const numberFormats = new Map<string, Intl.NumberFormat>();
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+
+function numberFormat(tag: string, opts?: Intl.NumberFormatOptions): Intl.NumberFormat {
+  const key = `${tag}|${JSON.stringify(opts ?? {})}`;
+  let f = numberFormats.get(key);
+  if (!f) numberFormats.set(key, (f = new Intl.NumberFormat(tag, opts)));
+  return f;
+}
+
+function dateFormat(tag: string, opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${tag}|${JSON.stringify(opts)}`;
+  let f = dateFormats.get(key);
+  if (!f) dateFormats.set(key, (f = new Intl.DateTimeFormat(tag, opts)));
+  return f;
 }
 
 export function useI18n(): I18nValue {
