@@ -1,5 +1,7 @@
 import { ArrowRight, FlaskConical, Languages, ShieldCheck, Upload } from "lucide-react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import type { DemoDataset } from "@/api/client";
 import { useStartDemo } from "@/api/hooks";
 import { useActiveAnalysis } from "@/components/ActiveAnalysis";
 import { BrandMark } from "@/components/BrandMark";
@@ -7,9 +9,13 @@ import { AnalysisStatusBadge, ModeBadge } from "@/components/StatusBadges";
 import { ErrorState } from "@/components/States";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Select } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FadeIn } from "@/creative/motion";
 import { useI18n } from "@/i18n/i18n";
+import type { MessageKey } from "@/i18n/strings";
+
+const DATASETS: DemoDataset[] = ["two_weeks", "previous_week", "current_week", "quick", "multi_aspect", "tamil_tanglish", "urgent"];
 
 export function EntryPage() {
   const { t, formatDate } = useI18n();
@@ -17,6 +23,14 @@ export function EntryPage() {
   const { analyses, loading, select } = useActiveAnalysis();
   const demo = useStartDemo();
 
+  const [dataset, setDataset] = useState<DemoDataset>("two_weeks");
+  const startScenario = () =>
+    demo.mutate(dataset, {
+      onSuccess: (a) => {
+        select(a.id);
+        navigate(dataset === "two_weeks" ? "/compare" : "/dashboard");
+      },
+    });
   const startDemo = () =>
     demo.mutate(undefined, {
       onSuccess: (a) => {
@@ -77,6 +91,29 @@ export function EntryPage() {
           </div>
         ))}
       </div>
+
+      <section aria-labelledby="scenarios-heading" className="mb-8">
+        <h2 id="scenarios-heading" className="text-sm font-semibold text-ink">
+          {t("entry.scenarios")}
+        </h2>
+        <p className="mb-3 text-xs text-muted">{t("entry.scenariosHint")}</p>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <label className="min-w-0 flex-1">
+            <span className="sr-only">{t("entry.scenarios")}</span>
+            <Select value={dataset} onChange={(e) => setDataset(e.target.value as DemoDataset)} className="w-full">
+              {DATASETS.map((d) => (
+                <option key={d} value={d}>
+                  {t(`dataset.${d}` as MessageKey)}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <Button variant="secondary" onClick={startScenario} disabled={demo.isPending}>
+            <FlaskConical aria-hidden="true" />
+            {t("dataset.load")}
+          </Button>
+        </div>
+      </section>
 
       <section aria-labelledby="recent-heading">
         <h2 id="recent-heading" className="mb-3 text-sm font-semibold text-ink">

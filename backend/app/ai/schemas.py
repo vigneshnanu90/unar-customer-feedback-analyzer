@@ -15,6 +15,17 @@ URGENCIES: tuple[str, ...] = ("low", "medium", "high")
 LANGUAGES: tuple[str, ...] = ("English", "Tamil", "Tanglish")
 
 
+class Aspect(BaseModel):
+    """One topic a review talks about, with its own sentiment and a verbatim quote from the review as evidence."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    category: Category
+    sentiment: Sentiment
+    evidence: str = Field(min_length=2, max_length=200,
+                          description="Short phrase copied exactly from the review text, in its original language")
+
+
 class ReviewAnalysis(BaseModel):
     """Chain 1 output for one review."""
 
@@ -31,6 +42,11 @@ class ReviewAnalysis(BaseModel):
     suggested_reply: str = Field(
         min_length=20, max_length=900,
         description="Polite English reply for a human to review. No refund promises, no claims of completed action.",
+    )
+    aspects: list[Aspect] = Field(
+        default_factory=list, max_length=6,
+        description="Optional: every topic the review mentions (at most one per category), each with its own "
+        "sentiment and a verbatim evidence phrase. The main category above stays the single primary topic.",
     )
 
 
@@ -77,3 +93,40 @@ class InsightItem(BaseModel):
     category: str
     urgency: str
     summary: str
+
+
+ReplyLanguage = Literal["English", "Tamil", "Tanglish"]
+REPLY_LANGUAGES: tuple[str, ...] = ("English", "Tamil", "Tanglish")
+
+
+class ReplyDraftOutput(BaseModel):
+    """Suggested reply in one requested language. A draft for a human: never posted automatically."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reply: str = Field(min_length=20, max_length=900, description="Polite reply written in the requested language")
+
+
+class NarrativePoint(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=10, max_length=240, description="One sentence without any digits")
+    metric_ids: list[str] = Field(min_length=1, max_length=4, description="IDs copied from the metric table")
+
+
+class ComparisonNarrativeOutput(BaseModel):
+    """Wording for a week-over-week comparison. Holds no numbers: the UI renders them from the cited metrics."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    headline: str = Field(min_length=10, max_length=160, description="One sentence without any digits")
+    points: list[NarrativePoint] = Field(min_length=1, max_length=5)
+
+
+class AskWording(BaseModel):
+    """Wording for an Ask Unar answer. Holds no numbers: every figure comes from the cited facts."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    answer: str = Field(min_length=10, max_length=500, description="Two sentences at most, without any digits")
+    fact_ids: list[str] = Field(min_length=1, max_length=8, description="IDs copied from the facts table")

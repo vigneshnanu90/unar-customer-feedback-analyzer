@@ -1,12 +1,15 @@
 import {
   AlertTriangle,
+  ArrowLeftRight,
   FileBarChart2,
   History,
   LayoutDashboard,
   ListFilter,
   Menu,
+  MessagesSquare,
   PanelLeftClose,
   PanelLeftOpen,
+  Settings,
   Upload,
   type LucideIcon,
 } from "lucide-react";
@@ -25,39 +28,78 @@ import { useActiveAnalysis } from "./ActiveAnalysis";
 import { Wordmark } from "./BrandMark";
 import { ModeBadge } from "./StatusBadges";
 
-const NAV: { to: string; label: MessageKey; icon: LucideIcon }[] = [
-  { to: "/dashboard", label: "nav.dashboard", icon: LayoutDashboard },
-  { to: "/urgent", label: "nav.urgent", icon: AlertTriangle },
-  { to: "/reviews", label: "nav.reviews", icon: ListFilter },
-  { to: "/reports", label: "nav.reports", icon: FileBarChart2 },
-  { to: "/upload", label: "nav.upload", icon: Upload },
-  { to: "/history", label: "nav.history", icon: History },
+interface NavEntry {
+  to: string;
+  label: MessageKey;
+  icon: LucideIcon;
+}
+
+const NAV: { group: MessageKey; items: NavEntry[] }[] = [
+  { group: "nav.group.overview", items: [{ to: "/dashboard", label: "nav.dashboard", icon: LayoutDashboard }] },
+  {
+    group: "nav.group.feedback",
+    items: [
+      { to: "/urgent", label: "nav.urgent", icon: AlertTriangle },
+      { to: "/reviews", label: "nav.reviews", icon: ListFilter },
+      { to: "/upload", label: "nav.upload", icon: Upload },
+    ],
+  },
+  {
+    group: "nav.group.intelligence",
+    items: [
+      { to: "/reports", label: "nav.reports", icon: FileBarChart2 },
+      { to: "/compare", label: "nav.compare", icon: ArrowLeftRight },
+      { to: "/ask", label: "nav.ask", icon: MessagesSquare },
+    ],
+  },
+  {
+    group: "nav.group.management",
+    items: [
+      { to: "/history", label: "nav.history", icon: History },
+      { to: "/settings", label: "nav.settings", icon: Settings },
+    ],
+  },
 ];
 
 function NavItems({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const { t } = useI18n();
   return (
-    <ul className="flex flex-col gap-0.5">
-      {NAV.map(({ to, label, icon: Icon }) => (
-        <li key={to}>
-          <NavLink
-            to={to}
-            onClick={onNavigate}
-            title={collapsed ? t(label) : undefined}
-            className={({ isActive }) =>
-              cn(
-                "flex h-9 items-center gap-3 rounded-[var(--radius-sm)] px-2.5 text-sm font-medium transition-colors duration-150",
-                isActive ? "bg-primary-soft text-primary" : "text-muted hover:bg-slate-100 hover:text-ink",
-                collapsed && "justify-center px-0",
-              )
-            }
+    <div className="flex flex-col gap-4">
+      {NAV.map(({ group, items }) => (
+        <div key={group} role="group" aria-labelledby={`nav-${group}`}>
+          <p
+            id={`nav-${group}`}
+            className={cn(
+              "mb-1 px-2.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500",
+              collapsed && "sr-only",
+            )}
           >
-            <Icon className="size-[18px] shrink-0" aria-hidden="true" />
-            <span className={cn(collapsed && "sr-only")}>{t(label)}</span>
-          </NavLink>
-        </li>
+            {t(group)}
+          </p>
+          <ul className="flex flex-col gap-0.5">
+            {items.map(({ to, label, icon: Icon }) => (
+              <li key={to}>
+                <NavLink
+                  to={to}
+                  onClick={onNavigate}
+                  title={collapsed ? t(label) : undefined}
+                  className={({ isActive }) =>
+                    cn(
+                      "flex h-9 items-center gap-3 rounded-[var(--radius-sm)] px-2.5 text-sm font-medium transition-colors duration-150",
+                      isActive ? "bg-primary-soft text-primary" : "text-muted hover:bg-slate-100 hover:text-ink",
+                      collapsed && "justify-center px-0",
+                    )
+                  }
+                >
+                  <Icon className="size-[18px] shrink-0" aria-hidden="true" />
+                  <span className={cn(collapsed && "sr-only")}>{t(label)}</span>
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        </div>
       ))}
-    </ul>
+    </div>
   );
 }
 

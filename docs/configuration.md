@@ -68,3 +68,22 @@ A live provider is used only when `UNAR_LIVE_AI_ENABLED=true` and its key, model
 - Put keys only in `backend/.env` or `infra/.env`; both are git-ignored and excluded from Docker build contexts by [`.dockerignore`](../.dockerignore).
 - Keys are held as `SecretStr`, and request logs never contain keys, cookies or review text.
 - The backend tests remove key variables and ignore `backend/.env`, so they can never make a paid call.
+
+### Email (weekly reports)
+
+Email is disabled by default. Full behaviour and safety rules: [scheduled-reports.md](scheduled-reports.md).
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `UNAR_EMAIL_PROVIDER` | `disabled` | `disabled`, `capture` (writes `.eml` files, sends nothing) or `smtp` |
+| `UNAR_EMAIL_FROM` | — | Sender address |
+| `UNAR_EMAIL_CAPTURE_DIR` | `.runs/mail` | Output folder for the capture provider |
+| `UNAR_SMTP_HOST`, `UNAR_SMTP_PORT` | —, `587` | SMTP server |
+| `UNAR_SMTP_USERNAME`, `UNAR_SMTP_PASSWORD` | — | SMTP login (secret) |
+| `UNAR_SMTP_SECURITY` | `starttls` | `starttls` or `ssl` |
+| `UNAR_SMTP_TIMEOUT_SECONDS` | `15` | Connection timeout |
+| `UNAR_SCHEDULED_EMAIL_ENABLED` | `false` | Allow automatic Monday sends |
+| `UNAR_EMAIL_VERIFICATION_PER_HOUR` | `3` | Verification codes per workspace per hour |
+| `UNAR_EMAIL_MANUAL_PER_DAY` | `5` | Manual sends per workspace per day |
+| `UNAR_EMAIL_RECIPIENT_PER_DAY` | `10` | Messages per address per day across workspaces |
+| `UNAR_PUBLIC_APP_URL` | `UNAR_FRONTEND_ORIGIN` | Base URL for links in emails |

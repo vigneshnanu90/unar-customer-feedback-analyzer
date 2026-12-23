@@ -11,6 +11,7 @@ from collections import defaultdict
 from langchain_core.prompt_values import PromptValue
 from langchain_core.runnables import RunnableLambda
 
+from app.ai.aspects import fixture_aspects
 from app.ai.schemas import Action, ReviewAnalysis, Theme, WeeklyInsights
 
 TAMIL = re.compile(r"[\u0B80-\u0BFF]")
@@ -218,7 +219,9 @@ def _fixture_classify(prompt: PromptValue) -> ReviewAnalysis:
     blocks = REVIEW_BLOCK.findall(rendered)
     rating_match = RATING.search(rendered)
     text = blocks[-1] if blocks else ""
-    return classify_text(text, int(rating_match.group(1)) if rating_match else 3)
+    rating = int(rating_match.group(1)) if rating_match else 3
+    result = classify_text(text, rating)
+    return result.model_copy(update={"aspects": fixture_aspects(text, rating)})
 
 
 CATEGORY_COMPLAINT = {

@@ -22,6 +22,9 @@ const UploadPage = lazy(() => import("@/features/upload/UploadPage").then((m) =>
 const ReviewsPage = lazy(() => import("@/features/reviews/ReviewsPage").then((m) => ({ default: m.ReviewsPage })));
 const UrgentPage = lazy(() => import("@/features/urgent/UrgentPage").then((m) => ({ default: m.UrgentPage })));
 const ReportsPage = lazy(() => import("@/features/reports/ReportsPage").then((m) => ({ default: m.ReportsPage })));
+const ComparePage = lazy(() => import("@/features/compare/ComparePage").then((m) => ({ default: m.ComparePage })));
+const AskPage = lazy(() => import("@/features/ask/AskPage").then((m) => ({ default: m.AskPage })));
+const SettingsPage = lazy(() => import("@/features/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 const HistoryPage = lazy(() => import("@/features/history/HistoryPage").then((m) => ({ default: m.HistoryPage })));
 
 function RouteFallback() {
@@ -54,7 +57,10 @@ function SessionGate() {
           <Route path="/reviews" element={<ReviewsPage />} />
           <Route path="/urgent" element={<UrgentPage />} />
           <Route path="/reports" element={<ReportsPage />} />
+          <Route path="/compare" element={<ComparePage />} />
+          <Route path="/ask" element={<AskPage />} />
           <Route path="/history" element={<HistoryPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         </Suspense>

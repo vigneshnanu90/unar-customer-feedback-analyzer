@@ -19,15 +19,16 @@ import uuid
 from collections.abc import Callable
 from datetime import datetime, timedelta
 
-from sqlalchemy import and_, exists, or_, select, update
+from sqlalchemy import and_, delete, exists, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.ai.aspects import ASPECT_VERSION
 from app.ai.classify import classify_stream
 from app.ai.providers import LiveAIDisabled, Provider, fixture_provider, get_provider
 from app.ai.runtime import Outcome
 from app.ai.schemas import ReviewAnalysis, ReviewInput
 from app.config import Settings, get_settings
-from app.models import Analysis, ReviewResult, utcnow
+from app.models import Analysis, ReviewAspect, ReviewResult, utcnow
 
 log = logging.getLogger("unar.worker")
 
@@ -43,6 +44,18 @@ def provider_for(analysis: Analysis) -> Provider | None:
     except LiveAIDisabled:
         return None
     return provider if provider.name == analysis.provider else None
+
+
+def provider_for_modes(modes: list[str]) -> Provider | None:
+    """Provider for wording that spans many reviews (comparison, Ask Unar): the fixture when the data is demo
+    data, else the configured live provider if every owner approval is in place, else None (AI unavailable)."""
+    if not modes or set(modes) == {"demo"}:
+        return fixture_provider()
+    try:
+        provider = get_provider()
+    except LiveAIDisabled:
+        return None
+    return provider if provider.mode == "live" else None
 
 
 def _claimable(analysis: Analysis, now: datetime):
@@ -118,8 +131,11 @@ def persist_outcome(db: Session, row: ReviewResult, token: str, outcome: Outcome
     """
     values: dict = {"attempts": ReviewResult.attempts + outcome.attempts, "lease_expires_at": None,
                     "claim_token": None, "processed_at": clock()}
+    aspects = []
     if outcome.ok and outcome.value is not None:
-        values.update(state="done", last_error=None, **outcome.value.model_dump())
+        aspects = outcome.value.aspects
+        values.update(state="done", last_error=None, aspect_version=ASPECT_VERSION,
+                      **outcome.value.model_dump(exclude={"aspects"}))
     else:
         values.update(state="failed", last_error=outcome.error)
     result = db.execute(
@@ -130,8 +146,14 @@ def persist_outcome(db: Session, row: ReviewResult, token: str, outcome: Outcome
         .values(**values)
         .execution_options(synchronize_session=False)
     )
+    won = result.rowcount == 1  # type: ignore[attr-defined]
+    if won and outcome.ok:
+        # Same transaction as the fenced UPDATE: the aspects exist exactly when the result does.
+        db.execute(delete(ReviewAspect).where(ReviewAspect.review_result_id == row.id))
+        db.add_all([ReviewAspect(workspace_id=row.workspace_id, analysis_id=row.analysis_id, review_result_id=row.id,
+                                 category=a.category, sentiment=a.sentiment, evidence=a.evidence) for a in aspects])
     db.commit()
-    return result.rowcount == 1  # type: ignore[attr-defined]
+    return won
 
 
 def release_rows(db: Session, token: str, row_ids: list[str]) -> int:

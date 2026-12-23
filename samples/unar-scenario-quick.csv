@@ -1,0 +1,25 @@
+﻿review_id,date,platform,rating,review_text
+SCN-W1-0007,2026-12-07,Swiggy,1,The rider took forever and the order arrived very late.
+SCN-W1-0008,2026-12-07,Google,1,Delivery was more than an hour late and the veg meals arrived cold.
+SCN-W1-0010,2026-12-07,Swiggy,3,"Food was okay, nothing special this time."
+SCN-W1-0013,2026-12-07,Zomato,1,"Wrong order delivered, I got someone else's food."
+SCN-W1-0020,2026-12-08,Zomato,2,"செயலியில் பணம் செலுத்த முடியவில்லை, இரண்டு முறை முயற்சி செய்தேன்."
+SCN-W1-0042,2026-12-09,Amazon,1,Delivery was more than an hour late and the veg meals arrived cold.
+SCN-W1-0047,2026-12-09,Amazon,5,"Delivery on time vandhuchu, food hot ah irundhuchu."
+SCN-W1-0051,2026-12-10,Zomato,2,"Too expensive for the portion size, the curd rice is overpriced."
+SCN-W1-0069,2026-12-10,Amazon,4,Delivery was quick and the parotta arrived hot.
+SCN-W1-0075,2026-12-11,Google,2,"செயலியில் பணம் செலுத்த முடியவில்லை, இரண்டு முறை முயற்சி செய்தேன்."
+SCN-W1-0084,2026-12-12,Swiggy,5,Tasty idli sambar and a generous portion. Will order again!
+SCN-W1-0106,2026-12-13,Zomato,5,"உணவு அருமையாக இருந்தது, மீண்டும் ஆர்டர் செய்வேன்."
+SCN-W2-0005,2026-12-14,Zomato,5,"பிரியாணி மிகவும் சுவையாக இருந்தது, அருமை!"
+SCN-W2-0008,2026-12-14,Amazon,2,"பேக்கிங் மோசம், குழம்பு கசிவு ஏற்பட்டது."
+SCN-W2-0009,2026-12-14,Zomato,5,"Staff romba friendly, service super ah irundhuchu."
+SCN-W2-0012,2026-12-14,Amazon,2,The curry container was not sealed and everything leaked.
+SCN-W2-0028,2026-12-15,Amazon,5,"Delivery on time vandhuchu, food hot ah irundhuchu."
+SCN-W2-0031,2026-12-15,Google,3,"Taste okay thaan, nothing special."
+SCN-W2-0054,2026-12-16,Amazon,1,Felt sick and was vomiting after eating the ghee roast.
+SCN-W2-0055,2026-12-16,Zomato,5,"Delivery on time vandhuchu, food hot ah irundhuchu."
+SCN-W2-0056,2026-12-17,Swiggy,5,"பிரியாணி மிகவும் சுவையாக இருந்தது, அருமை!"
+SCN-W2-0065,2026-12-17,Zomato,3,"Too expensive for the portion size, the curd rice is overpriced."
+SCN-W2-0071,2026-12-17,Amazon,4,"The paneer butter masala was delicious and fresh, loved every bite."
+SCN-W2-0117,2026-12-20,Amazon,5,"Great taste today, the ghee roast was superb."

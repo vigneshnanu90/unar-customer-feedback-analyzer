@@ -106,3 +106,49 @@ def check_insights(result: WeeklyInsights, items: list[InsightItem], require_act
     if require_actions and len(actions) != 3:
         raise GuardrailViolation("actions_not_three")
     return WeeklyInsights(complaints=complaints, praises=praises, actions=actions)
+
+
+# ---- Customer-intelligence chains -------------------------------------------------------------------------------
+
+# Refund or freebie promises written in Tamil script or romanised Tamil (the English patterns above also apply).
+FORBIDDEN_REPLY_TA = [
+    re.compile(p, re.IGNORECASE)
+    for p in (r"பணத்தை(?:த்)?\s*திரும்ப", r"பணம்\s*திரும்ப", r"திருப்பி(?:த்)?\s*தருவோம்", r"இலவச", r"panam\s+thirumba",
+              r"kaasu\s+thirumba", r"\bfree[- ]?(aa|ah|a)\b", r"thirumba\s+tharuvom")
+]
+CONTACT_OR_LINK = re.compile(r"https?://|www\.|@[\w-]+\.\w|\+?\d[\d\s-]{7,}\d")
+
+
+def check_reply(text: str, language: str) -> str:
+    """A reply draft in the requested language that promises nothing and claims no completed action."""
+    reply = text.strip()
+    for pattern in (*FORBIDDEN_REPLY, *FORBIDDEN_REPLY_TA):
+        if pattern.search(reply):
+            raise GuardrailViolation("reply_promises_or_claims_action")
+    if CONTACT_OR_LINK.search(reply):
+        raise GuardrailViolation("reply_contains_contact_or_link")
+    letters = [c for c in reply if c.isalpha()]
+    tamil_share = len(TAMIL.findall(reply)) / len(letters) if letters else 0.0
+    markers = len(TANGLISH_MARKERS.intersection(WORD.findall(reply.lower())))
+    if language == "Tamil" and tamil_share < 0.5:
+        raise GuardrailViolation("reply_wrong_language")
+    if language == "English" and (tamil_share > 0 or markers >= 2):
+        raise GuardrailViolation("reply_wrong_language")
+    from app.ai.fixture import detect_language  # the broader Tanglish lexicon used for review language
+
+    if language == "Tanglish" and (tamil_share > 0 or (markers < 1 and detect_language(reply) != "Tanglish")):
+        raise GuardrailViolation("reply_wrong_language")
+    return reply
+
+
+def check_digit_free(*texts: str) -> None:
+    """Wording chains never write numbers: every figure is rendered by the application from cited IDs."""
+    if any(DIGIT.search(t) for t in texts):
+        raise GuardrailViolation("invented_number")
+
+
+def check_cited(ids: list[str], known: set[str]) -> list[str]:
+    cited = list(dict.fromkeys(ids))
+    if not cited or any(i not in known for i in cited):
+        raise GuardrailViolation("unknown_citation")
+    return cited

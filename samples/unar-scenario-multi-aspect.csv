@@ -1,0 +1,31 @@
+﻿review_id,date,platform,rating,review_text
+SCN-W1-0004,2026-12-07,Amazon,3,"சாப்பாடு சுவையாக இருந்தது, ஆனால் டெலிவரி தாமதமாக வந்தது."
+SCN-W1-0005,2026-12-07,Google,4,Delivery was quick and the parotta arrived hot.
+SCN-W1-0014,2026-12-07,Amazon,2,The container leaked and the gravy spilled all over the bag.
+SCN-W1-0016,2026-12-07,Swiggy,2,"The paneer butter masala tasted great, but the delivery was very late and it arrived cold."
+SCN-W1-0023,2026-12-08,Google,5,"டெலிவரி விரைவாக வந்தது, உணவு சூடாக இருந்தது."
+SCN-W1-0024,2026-12-08,Swiggy,2,"The idli sambar tasted great, but the delivery was very late and it arrived cold."
+SCN-W1-0026,2026-12-08,Google,3,"The masala dosa tasted great, but the delivery was very late and it arrived cold."
+SCN-W1-0037,2026-12-09,Amazon,3,"The paneer butter masala tasted great, but the delivery was very late and it arrived cold."
+SCN-W1-0043,2026-12-09,Google,1,"பேக் சரியாக மூடப்படவில்லை, சாம்பார் கசிவு ஆனது."
+SCN-W1-0047,2026-12-09,Amazon,5,"Delivery on time vandhuchu, food hot ah irundhuchu."
+SCN-W1-0063,2026-12-10,Amazon,4,Delivery was quick and the curd rice arrived hot.
+SCN-W1-0068,2026-12-10,Zomato,5,"The rider was on time and polite, food came hot."
+SCN-W1-0069,2026-12-10,Amazon,4,Delivery was quick and the parotta arrived hot.
+SCN-W1-0080,2026-12-11,Zomato,2,"சாப்பாடு சுவையாக இருந்தது, ஆனால் டெலிவரி தாமதமாக வந்தது."
+SCN-W1-0083,2026-12-12,Amazon,2,kothu parotta taste nalla irundhuchu aana delivery romba late.
+SCN-W1-0087,2026-12-12,Amazon,2,masala dosa taste nalla irundhuchu aana delivery romba late.
+SCN-W1-0094,2026-12-12,Zomato,1,The container leaked and the gravy spilled all over the bag.
+SCN-W1-0096,2026-12-12,Zomato,2,"Packaging was poor, the lid was open and the box was damaged."
+SCN-W2-0020,2026-12-14,Google,2,"டெலிவரி விரைவாக வந்தது, ஆனால் பேக்கிங் மோசம், குழம்பு கசிவு ஏற்பட்டது."
+SCN-W2-0029,2026-12-15,Google,2,"Delivery fast ah vandhuchu, aana packing mosam, gravy leak aachu."
+SCN-W2-0032,2026-12-15,Swiggy,3,"Delivery fast ah vandhuchu, aana packing mosam, gravy leak aachu."
+SCN-W2-0033,2026-12-15,Zomato,3,parotta taste nalla irundhuchu aana delivery romba late.
+SCN-W2-0069,2026-12-17,Amazon,2,"Delivery was on time and the rider was polite, but the packaging was damaged and the lid was open."
+SCN-W2-0077,2026-12-18,Google,2,curd rice taste nalla irundhuchu aana delivery romba late.
+SCN-W2-0083,2026-12-18,Swiggy,3,"Quick delivery this time, but the container leaked and the gravy spilled into the bag."
+SCN-W2-0084,2026-12-18,Google,3,"டெலிவரி விரைவாக வந்தது, ஆனால் பேக்கிங் மோசம், குழம்பு கசிவு ஏற்பட்டது."
+SCN-W2-0093,2026-12-19,Google,2,"டெலிவரி விரைவாக வந்தது, ஆனால் பேக்கிங் மோசம், குழம்பு கசிவு ஏற்பட்டது."
+SCN-W2-0097,2026-12-19,Zomato,3,"Delivery was on time and the rider was polite, but the packaging was damaged and the lid was open."
+SCN-W2-0102,2026-12-19,Amazon,2,"Delivery was on time and the rider was polite, but the packaging was damaged and the lid was open."
+SCN-W2-0114,2026-12-20,Google,2,"டெலிவரி விரைவாக வந்தது, ஆனால் பேக்கிங் மோசம், குழம்பு கசிவு ஏற்பட்டது."

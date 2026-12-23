@@ -1,0 +1,236 @@
+﻿review_id,date,platform,rating,review_text
+SCN-W1-0001,2026-12-07,Zomato,2,"விலை மிகவும் அதிகம், பில்லில் அதிக கட்டணம் சேர்க்கப்பட்டது."
+SCN-W1-0002,2026-12-07,Google,5,"Great taste today, the idli sambar was superb."
+SCN-W1-0003,2026-12-07,Amazon,2,"Too expensive for the portion size, the parotta is overpriced."
+SCN-W1-0004,2026-12-07,Amazon,3,"சாப்பாடு சுவையாக இருந்தது, ஆனால் டெலிவரி தாமதமாக வந்தது."
+SCN-W1-0005,2026-12-07,Google,4,Delivery was quick and the parotta arrived hot.
+SCN-W1-0006,2026-12-07,Amazon,5,"உணவு அருமையாக இருந்தது, மீண்டும் ஆர்டர் செய்வேன்."
+SCN-W1-0007,2026-12-07,Swiggy,1,The rider took forever and the order arrived very late.
+SCN-W1-0008,2026-12-07,Google,1,Delivery was more than an hour late and the veg meals arrived cold.
+SCN-W1-0009,2026-12-07,Amazon,2,"விலை மிகவும் அதிகம், பில்லில் அதிக கட்டணம் சேர்க்கப்பட்டது."
+SCN-W1-0010,2026-12-07,Swiggy,3,"Food was okay, nothing special this time."
+SCN-W1-0011,2026-12-07,Zomato,2,The rider took forever and the order arrived very late.
+SCN-W1-0012,2026-12-07,Google,1,"Order late ah thaan vandhuchu, rider ku pala thadava call panninen."
+SCN-W1-0013,2026-12-07,Zomato,1,"Wrong order delivered, I got someone else's food."
+SCN-W1-0014,2026-12-07,Amazon,2,The container leaked and the gravy spilled all over the bag.
+SCN-W1-0015,2026-12-07,Zomato,5,"உணவு அருமையாக இருந்தது, மீண்டும் ஆர்டர் செய்வேன்."
+SCN-W1-0016,2026-12-07,Swiggy,2,"The paneer butter masala tasted great, but the delivery was very late and it arrived cold."
+SCN-W1-0017,2026-12-07,Swiggy,2,ஊழியர்கள் மரியாதை இல்லாமல் பேசினார்கள்.
+SCN-W1-0018,2026-12-07,Zomato,4,Tasty parotta and a generous portion. Will order again!
+SCN-W1-0019,2026-12-08,Zomato,5,"The masala dosa was delicious and fresh, loved every bite."
+SCN-W1-0020,2026-12-08,Zomato,2,"செயலியில் பணம் செலுத்த முடியவில்லை, இரண்டு முறை முயற்சி செய்தேன்."
+SCN-W1-0021,2026-12-08,Zomato,2,"Order late ah thaan vandhuchu, rider ku pala thadava call panninen."
+SCN-W1-0022,2026-12-08,Swiggy,5,ஊழியர்கள் மிகவும் நல்ல மரியாதையுடன் பேசினார்கள்.
+SCN-W1-0023,2026-12-08,Google,5,"டெலிவரி விரைவாக வந்தது, உணவு சூடாக இருந்தது."
+SCN-W1-0024,2026-12-08,Swiggy,2,"The idli sambar tasted great, but the delivery was very late and it arrived cold."
+SCN-W1-0025,2026-12-08,Amazon,4,"Saapadu super ah irundhuchu, kandippa again order panren."
+SCN-W1-0026,2026-12-08,Google,3,"The masala dosa tasted great, but the delivery was very late and it arrived cold."
+SCN-W1-0027,2026-12-08,Amazon,3,"Food was okay, nothing special this time."
+SCN-W1-0028,2026-12-08,Google,1,Staff were rude when I asked about my order.
+SCN-W1-0029,2026-12-08,Swiggy,2,The rider took forever and the order arrived very late.
+SCN-W1-0030,2026-12-08,Swiggy,3,உணவு சாதாரணமாக இருந்தது.
+SCN-W1-0031,2026-12-08,Amazon,3,"Food was okay, nothing special this time."
+SCN-W1-0032,2026-12-08,Swiggy,1,"Chicken saapta apram vomiting aachu, romba kashtama irundhuchu."
+SCN-W1-0033,2026-12-08,Swiggy,4,"Saapadu super ah irundhuchu, kandippa again order panren."
+SCN-W1-0034,2026-12-08,Amazon,3,"Food was okay, nothing special this time."
+SCN-W1-0035,2026-12-09,Google,1,Delivery was more than an hour late and the chettinad chicken arrived cold.
+SCN-W1-0036,2026-12-09,Zomato,2,"Bill la extra charge pottanga, romba expensive."
+SCN-W1-0037,2026-12-09,Amazon,3,"The paneer butter masala tasted great, but the delivery was very late and it arrived cold."
+SCN-W1-0038,2026-12-09,Swiggy,5,"Great taste today, the chettinad chicken was superb."
+SCN-W1-0039,2026-12-09,Swiggy,3,"Food was okay, nothing special this time."
+SCN-W1-0040,2026-12-09,Amazon,5,"Great taste today, the idli sambar was superb."
+SCN-W1-0041,2026-12-09,Amazon,1,"ஆர்டர் ஒரு மணி நேரம் தாமதமாக வந்தது, ரொம்ப மோசம்."
+SCN-W1-0042,2026-12-09,Amazon,1,Delivery was more than an hour late and the veg meals arrived cold.
+SCN-W1-0043,2026-12-09,Google,1,"பேக் சரியாக மூடப்படவில்லை, சாம்பார் கசிவு ஆனது."
+SCN-W1-0044,2026-12-09,Swiggy,5,"பிரியாணி மிகவும் சுவையாக இருந்தது, அருமை!"
+SCN-W1-0045,2026-12-09,Google,1,"Wrong order vandhuchu, naan order pannathu illa."
+SCN-W1-0046,2026-12-09,Google,5,"உணவு அருமையாக இருந்தது, மீண்டும் ஆர்டர் செய்வேன்."
+SCN-W1-0047,2026-12-09,Amazon,5,"Delivery on time vandhuchu, food hot ah irundhuchu."
+SCN-W1-0048,2026-12-09,Amazon,3,"Too expensive for the portion size, the masala dosa is overpriced."
+SCN-W1-0049,2026-12-09,Amazon,5,"பிரியாணி மிகவும் சுவையாக இருந்தது, அருமை!"
+SCN-W1-0050,2026-12-09,Swiggy,5,"parotta semma taste, romba nalla irundhuchu!"
+SCN-W1-0051,2026-12-10,Zomato,2,"Too expensive for the portion size, the curd rice is overpriced."
+SCN-W1-0052,2026-12-10,Swiggy,1,Staff were rude when I asked about my order.
+SCN-W1-0053,2026-12-10,Zomato,1,"Late delivery again, the food was cold by the time it came."
+SCN-W1-0054,2026-12-10,Zomato,4,"Saapadu super ah irundhuchu, kandippa again order panren."
+SCN-W1-0055,2026-12-10,Amazon,5,"Great taste today, the kothu parotta was superb."
+SCN-W1-0056,2026-12-10,Zomato,5,"Great taste today, the parotta was superb."
+SCN-W1-0057,2026-12-10,Swiggy,1,"ஆர்டர் ஒரு மணி நேரம் தாமதமாக வந்தது, ரொம்ப மோசம்."
+SCN-W1-0058,2026-12-10,Google,3,"Food was okay, nothing special this time."
+SCN-W1-0059,2026-12-10,Google,1,"ஆர்டர் ஒரு மணி நேரம் தாமதமாக வந்தது, ரொம்ப மோசம்."
+SCN-W1-0060,2026-12-10,Zomato,2,Payment failed on the app and the coupon did not apply.
+SCN-W1-0061,2026-12-10,Zomato,5,"parotta semma taste, romba nalla irundhuchu!"
+SCN-W1-0062,2026-12-10,Swiggy,5,"பிரியாணி மிகவும் சுவையாக இருந்தது, அருமை!"
+SCN-W1-0063,2026-12-10,Amazon,4,Delivery was quick and the curd rice arrived hot.
+SCN-W1-0064,2026-12-10,Swiggy,2,"Late delivery again, the food was cold by the time it came."
+SCN-W1-0065,2026-12-10,Google,5,"உணவு அருமையாக இருந்தது, மீண்டும் ஆர்டர் செய்வேன்."
+SCN-W1-0066,2026-12-10,Swiggy,1,"Late delivery again, the food was cold by the time it came."
+SCN-W1-0067,2026-12-10,Swiggy,5,"Friendly staff and polite service, we felt welcome."
+SCN-W1-0068,2026-12-10,Zomato,5,"The rider was on time and polite, food came hot."
+SCN-W1-0069,2026-12-10,Amazon,4,Delivery was quick and the parotta arrived hot.
+SCN-W1-0070,2026-12-11,Google,2,"டெலிவரி மிகவும் தாமதமாக வந்தது, உணவு குளிர்ந்து போயிருந்தது."
+SCN-W1-0071,2026-12-11,Zomato,2,The rider took forever and the order arrived very late.
+SCN-W1-0072,2026-12-11,Amazon,3,"Taste okay thaan, nothing special."
+SCN-W1-0073,2026-12-11,Swiggy,3,"Food was okay, nothing special this time."
+SCN-W1-0074,2026-12-11,Amazon,3,"Food was okay, nothing special this time."
+SCN-W1-0075,2026-12-11,Google,2,"செயலியில் பணம் செலுத்த முடியவில்லை, இரண்டு முறை முயற்சி செய்தேன்."
+SCN-W1-0076,2026-12-11,Zomato,3,"Too expensive for the portion size, the idli sambar is overpriced."
+SCN-W1-0077,2026-12-11,Zomato,1,"Late delivery again, the food was cold by the time it came."
+SCN-W1-0078,2026-12-11,Swiggy,1,The rider took forever and the order arrived very late.
+SCN-W1-0079,2026-12-11,Swiggy,1,Staff were rude when I asked about my order.
+SCN-W1-0080,2026-12-11,Zomato,2,"சாப்பாடு சுவையாக இருந்தது, ஆனால் டெலிவரி தாமதமாக வந்தது."
+SCN-W1-0081,2026-12-12,Amazon,5,Tasty paneer butter masala and a generous portion. Will order again!
+SCN-W1-0082,2026-12-12,Google,5,Tasty idli sambar and a generous portion. Will order again!
+SCN-W1-0083,2026-12-12,Amazon,2,kothu parotta taste nalla irundhuchu aana delivery romba late.
+SCN-W1-0084,2026-12-12,Swiggy,5,Tasty idli sambar and a generous portion. Will order again!
+SCN-W1-0085,2026-12-12,Google,1,Payment failed on the app and the coupon did not apply.
+SCN-W1-0086,2026-12-12,Swiggy,2,"Order late ah thaan vandhuchu, rider ku pala thadava call panninen."
+SCN-W1-0087,2026-12-12,Amazon,2,masala dosa taste nalla irundhuchu aana delivery romba late.
+SCN-W1-0088,2026-12-12,Google,5,Tasty masala dosa and a generous portion. Will order again!
+SCN-W1-0089,2026-12-12,Google,2,ஊழியர்கள் மரியாதை இல்லாமல் பேசினார்கள்.
+SCN-W1-0090,2026-12-12,Google,1,"டெலிவரி மிகவும் தாமதமாக வந்தது, உணவு குளிர்ந்து போயிருந்தது."
+SCN-W1-0091,2026-12-12,Amazon,1,"சாப்பிட்ட பிறகு வாந்தி வந்தது, உடல்நலம் சரியில்லை."
+SCN-W1-0092,2026-12-12,Zomato,4,Tasty paneer butter masala and a generous portion. Will order again!
+SCN-W1-0093,2026-12-12,Google,1,"Wrong order delivered, I got someone else's food."
+SCN-W1-0094,2026-12-12,Zomato,1,The container leaked and the gravy spilled all over the bag.
+SCN-W1-0095,2026-12-12,Swiggy,1,Staff were rude when I asked about my order.
+SCN-W1-0096,2026-12-12,Zomato,2,"Packaging was poor, the lid was open and the box was damaged."
+SCN-W1-0097,2026-12-12,Google,1,"Bill la extra charge pottanga, romba expensive."
+SCN-W1-0098,2026-12-13,Swiggy,2,"செயலியில் பணம் செலுத்த முடியவில்லை, இரண்டு முறை முயற்சி செய்தேன்."
+SCN-W1-0099,2026-12-13,Amazon,1,The container leaked and the gravy spilled all over the bag.
+SCN-W1-0100,2026-12-13,Google,2,"Delivery romba late ah vandhuchu, food ellam cold."
+SCN-W1-0101,2026-12-13,Amazon,1,Felt sick and was vomiting after eating the curd rice.
+SCN-W1-0102,2026-12-13,Google,5,"Friendly staff and polite service, we felt welcome."
+SCN-W1-0103,2026-12-13,Amazon,5,"Great taste today, the kothu parotta was superb."
+SCN-W1-0104,2026-12-13,Swiggy,2,"விலை மிகவும் அதிகம், பில்லில் அதிக கட்டணம் சேர்க்கப்பட்டது."
+SCN-W1-0105,2026-12-13,Amazon,1,"Chicken saapta apram vomiting aachu, romba kashtama irundhuchu."
+SCN-W1-0106,2026-12-13,Zomato,5,"உணவு அருமையாக இருந்தது, மீண்டும் ஆர்டர் செய்வேன்."
+SCN-W1-0107,2026-12-13,Swiggy,2,"Late delivery again, the food was cold by the time it came."
+SCN-W1-0108,2026-12-13,Swiggy,1,Felt sick and was vomiting after eating the biryani.
+SCN-W1-0109,2026-12-13,Amazon,1,"செயலியில் பணம் செலுத்த முடியவில்லை, இரண்டு முறை முயற்சி செய்தேன்."
+SCN-W1-0110,2026-12-13,Zomato,5,"Friendly staff and polite service, we felt welcome."
+SCN-W2-0001,2026-12-14,Amazon,4,"பிரியாணி மிகவும் சுவையாக இருந்தது, அருமை!"
+SCN-W2-0002,2026-12-14,Amazon,5,"The rider was on time and polite, food came hot."
+SCN-W2-0003,2026-12-14,Swiggy,5,"Great taste today, the kothu parotta was superb."
+SCN-W2-0004,2026-12-14,Google,5,"Great taste today, the parotta was superb."
+SCN-W2-0005,2026-12-14,Zomato,5,"பிரியாணி மிகவும் சுவையாக இருந்தது, அருமை!"
+SCN-W2-0006,2026-12-14,Swiggy,3,"Too expensive for the portion size, the paneer butter masala is overpriced."
+SCN-W2-0007,2026-12-14,Swiggy,4,"டெலிவரி விரைவாக வந்தது, உணவு சூடாக இருந்தது."
+SCN-W2-0008,2026-12-14,Amazon,2,"பேக்கிங் மோசம், குழம்பு கசிவு ஏற்பட்டது."
+SCN-W2-0009,2026-12-14,Zomato,5,"Staff romba friendly, service super ah irundhuchu."
+SCN-W2-0010,2026-12-14,Zomato,2,"Staff romba rude ah pesunanga, attitude sari illa."
+SCN-W2-0011,2026-12-14,Amazon,2,"பேக்கிங் மோசம், குழம்பு கசிவு ஏற்பட்டது."
+SCN-W2-0012,2026-12-14,Amazon,2,The curry container was not sealed and everything leaked.
+SCN-W2-0013,2026-12-14,Zomato,2,"பேக் சரியாக மூடப்படவில்லை, சாம்பார் கசிவு ஆனது."
+SCN-W2-0014,2026-12-14,Zomato,1,"Bill la extra charge pottanga, romba expensive."
+SCN-W2-0015,2026-12-14,Zomato,1,"Late delivery again, the food was cold by the time it came."
+SCN-W2-0016,2026-12-14,Amazon,5,"உணவு அருமையாக இருந்தது, மீண்டும் ஆர்டர் செய்வேன்."
+SCN-W2-0017,2026-12-14,Zomato,5,"Delivery on time vandhuchu, food hot ah irundhuchu."
+SCN-W2-0018,2026-12-14,Google,5,"paneer butter masala semma taste, romba nalla irundhuchu!"
+SCN-W2-0019,2026-12-14,Swiggy,1,"விலை மிகவும் அதிகம், பில்லில் அதிக கட்டணம் சேர்க்கப்பட்டது."
+SCN-W2-0020,2026-12-14,Google,2,"டெலிவரி விரைவாக வந்தது, ஆனால் பேக்கிங் மோசம், குழம்பு கசிவு ஏற்பட்டது."
+SCN-W2-0021,2026-12-14,Amazon,2,Delivery was more than an hour late and the idli sambar arrived cold.
+SCN-W2-0022,2026-12-14,Swiggy,5,"Staff romba friendly, service super ah irundhuchu."
+SCN-W2-0023,2026-12-14,Google,5,"biryani semma taste, romba nalla irundhuchu!"
+SCN-W2-0024,2026-12-15,Amazon,5,"chettinad chicken semma taste, romba nalla irundhuchu!"
+SCN-W2-0025,2026-12-15,Amazon,5,"idli sambar semma taste, romba nalla irundhuchu!"
+SCN-W2-0026,2026-12-15,Swiggy,1,"Wrong order vandhuchu, naan order pannathu illa."
+SCN-W2-0027,2026-12-15,Zomato,3,"Taste okay thaan, nothing special."
+SCN-W2-0028,2026-12-15,Amazon,5,"Delivery on time vandhuchu, food hot ah irundhuchu."
+SCN-W2-0029,2026-12-15,Google,2,"Delivery fast ah vandhuchu, aana packing mosam, gravy leak aachu."
+SCN-W2-0030,2026-12-15,Amazon,4,"The masala dosa was delicious and fresh, loved every bite."
+SCN-W2-0031,2026-12-15,Google,3,"Taste okay thaan, nothing special."
+SCN-W2-0032,2026-12-15,Swiggy,3,"Delivery fast ah vandhuchu, aana packing mosam, gravy leak aachu."
+SCN-W2-0033,2026-12-15,Zomato,3,parotta taste nalla irundhuchu aana delivery romba late.
+SCN-W2-0034,2026-12-15,Amazon,1,"Packaging was poor, the lid was open and the box was damaged."
+SCN-W2-0035,2026-12-15,Google,5,"The rider was on time and polite, food came hot."
+SCN-W2-0036,2026-12-16,Swiggy,1,"Bill la extra charge pottanga, romba expensive."
+SCN-W2-0037,2026-12-16,Google,5,"பிரியாணி மிகவும் சுவையாக இருந்தது, அருமை!"
+SCN-W2-0038,2026-12-16,Amazon,2,"Packaging was poor, the lid was open and the box was damaged."
+SCN-W2-0039,2026-12-16,Amazon,4,Tasty ghee roast and a generous portion. Will order again!
+SCN-W2-0040,2026-12-16,Zomato,5,"Delivery on time vandhuchu, food hot ah irundhuchu."
+SCN-W2-0041,2026-12-16,Amazon,5,Tasty chettinad chicken and a generous portion. Will order again!
+SCN-W2-0042,2026-12-16,Amazon,1,"Wrong order delivered, I got someone else's food."
+SCN-W2-0043,2026-12-16,Swiggy,1,"Staff romba rude ah pesunanga, attitude sari illa."
+SCN-W2-0044,2026-12-16,Amazon,5,"பிரியாணி மிகவும் சுவையாக இருந்தது, அருமை!"
+SCN-W2-0045,2026-12-16,Zomato,2,Payment failed on the app and the coupon did not apply.
+SCN-W2-0046,2026-12-16,Amazon,1,"Wrong order vandhuchu, naan order pannathu illa."
+SCN-W2-0047,2026-12-16,Amazon,2,"Packaging was poor, the lid was open and the box was damaged."
+SCN-W2-0048,2026-12-16,Amazon,1,The container leaked and the gravy spilled all over the bag.
+SCN-W2-0049,2026-12-16,Zomato,2,"செயலியில் பணம் செலுத்த முடியவில்லை, இரண்டு முறை முயற்சி செய்தேன்."
+SCN-W2-0050,2026-12-16,Amazon,2,"டெலிவரி மிகவும் தாமதமாக வந்தது, உணவு குளிர்ந்து போயிருந்தது."
+SCN-W2-0051,2026-12-16,Amazon,5,"The rider was on time and polite, food came hot."
+SCN-W2-0052,2026-12-16,Swiggy,5,"The rider was on time and polite, food came hot."
+SCN-W2-0053,2026-12-16,Swiggy,2,"Too expensive for the portion size, the idli sambar is overpriced."
+SCN-W2-0054,2026-12-16,Amazon,1,Felt sick and was vomiting after eating the ghee roast.
+SCN-W2-0055,2026-12-16,Zomato,5,"Delivery on time vandhuchu, food hot ah irundhuchu."
+SCN-W2-0056,2026-12-17,Swiggy,5,"பிரியாணி மிகவும் சுவையாக இருந்தது, அருமை!"
+SCN-W2-0057,2026-12-17,Zomato,5,Delivery was quick and the kothu parotta arrived hot.
+SCN-W2-0058,2026-12-17,Amazon,1,Delivery was more than an hour late and the ghee roast arrived cold.
+SCN-W2-0059,2026-12-17,Google,5,"The rider was on time and polite, food came hot."
+SCN-W2-0060,2026-12-17,Zomato,1,"I want a refund, otherwise I will complain to FSSAI."
+SCN-W2-0061,2026-12-17,Zomato,2,"App la payment fail aachu, kaasu cut aachu."
+SCN-W2-0062,2026-12-17,Google,5,"veg meals semma taste, romba nalla irundhuchu!"
+SCN-W2-0063,2026-12-17,Zomato,4,"Saapadu super ah irundhuchu, kandippa again order panren."
+SCN-W2-0064,2026-12-17,Google,5,"The rider was on time and polite, food came hot."
+SCN-W2-0065,2026-12-17,Zomato,3,"Too expensive for the portion size, the curd rice is overpriced."
+SCN-W2-0066,2026-12-17,Amazon,3,உணவு சாதாரணமாக இருந்தது.
+SCN-W2-0067,2026-12-17,Google,5,"The rider was on time and polite, food came hot."
+SCN-W2-0068,2026-12-17,Amazon,3,"Taste okay thaan, nothing special."
+SCN-W2-0069,2026-12-17,Amazon,2,"Delivery was on time and the rider was polite, but the packaging was damaged and the lid was open."
+SCN-W2-0070,2026-12-17,Zomato,5,"masala dosa semma taste, romba nalla irundhuchu!"
+SCN-W2-0071,2026-12-17,Amazon,4,"The paneer butter masala was delicious and fresh, loved every bite."
+SCN-W2-0072,2026-12-17,Amazon,5,"Great taste today, the biryani was superb."
+SCN-W2-0073,2026-12-17,Google,4,Delivery was quick and the curd rice arrived hot.
+SCN-W2-0074,2026-12-17,Amazon,2,The curry container was not sealed and everything leaked.
+SCN-W2-0075,2026-12-17,Zomato,2,"Late delivery again, the food was cold by the time it came."
+SCN-W2-0076,2026-12-17,Zomato,5,"உணவு அருமையாக இருந்தது, மீண்டும் ஆர்டர் செய்வேன்."
+SCN-W2-0077,2026-12-18,Google,2,curd rice taste nalla irundhuchu aana delivery romba late.
+SCN-W2-0078,2026-12-18,Google,5,"Great taste today, the paneer butter masala was superb."
+SCN-W2-0079,2026-12-18,Zomato,5,"Great taste today, the paneer butter masala was superb."
+SCN-W2-0080,2026-12-18,Amazon,4,"The ghee roast was delicious and fresh, loved every bite."
+SCN-W2-0081,2026-12-18,Swiggy,2,Staff were rude when I asked about my order.
+SCN-W2-0082,2026-12-18,Zomato,3,"Taste okay thaan, nothing special."
+SCN-W2-0083,2026-12-18,Swiggy,3,"Quick delivery this time, but the container leaked and the gravy spilled into the bag."
+SCN-W2-0084,2026-12-18,Google,3,"டெலிவரி விரைவாக வந்தது, ஆனால் பேக்கிங் மோசம், குழம்பு கசிவு ஏற்பட்டது."
+SCN-W2-0085,2026-12-18,Amazon,5,"Staff romba friendly, service super ah irundhuchu."
+SCN-W2-0086,2026-12-18,Swiggy,1,"Packaging was poor, the lid was open and the box was damaged."
+SCN-W2-0087,2026-12-19,Amazon,3,"Taste okay thaan, nothing special."
+SCN-W2-0088,2026-12-19,Amazon,4,Tasty masala dosa and a generous portion. Will order again!
+SCN-W2-0089,2026-12-19,Google,1,"பேக் சரியாக மூடப்படவில்லை, சாம்பார் கசிவு ஆனது."
+SCN-W2-0090,2026-12-19,Amazon,5,"உணவு அருமையாக இருந்தது, மீண்டும் ஆர்டர் செய்வேன்."
+SCN-W2-0091,2026-12-19,Swiggy,1,ஊழியர்கள் மரியாதை இல்லாமல் பேசினார்கள்.
+SCN-W2-0092,2026-12-19,Swiggy,5,"Friendly staff and polite service, we felt welcome."
+SCN-W2-0093,2026-12-19,Google,2,"டெலிவரி விரைவாக வந்தது, ஆனால் பேக்கிங் மோசம், குழம்பு கசிவு ஏற்பட்டது."
+SCN-W2-0094,2026-12-19,Amazon,2,The container leaked and the gravy spilled all over the bag.
+SCN-W2-0095,2026-12-19,Google,5,"டெலிவரி விரைவாக வந்தது, உணவு சூடாக இருந்தது."
+SCN-W2-0096,2026-12-19,Amazon,5,"Friendly staff and polite service, we felt welcome."
+SCN-W2-0097,2026-12-19,Zomato,3,"Delivery was on time and the rider was polite, but the packaging was damaged and the lid was open."
+SCN-W2-0098,2026-12-19,Amazon,2,"ஆர்டர் ஒரு மணி நேரம் தாமதமாக வந்தது, ரொம்ப மோசம்."
+SCN-W2-0099,2026-12-19,Swiggy,2,The bill had an extra charge that was not on the menu.
+SCN-W2-0100,2026-12-19,Amazon,2,Delivery was more than an hour late and the masala dosa arrived cold.
+SCN-W2-0101,2026-12-19,Amazon,2,"பேக்கிங் மோசம், குழம்பு கசிவு ஏற்பட்டது."
+SCN-W2-0102,2026-12-19,Amazon,2,"Delivery was on time and the rider was polite, but the packaging was damaged and the lid was open."
+SCN-W2-0103,2026-12-20,Swiggy,1,"Bill la extra charge pottanga, romba expensive."
+SCN-W2-0104,2026-12-20,Zomato,1,"பேக்கிங் மோசம், குழம்பு கசிவு ஏற்பட்டது."
+SCN-W2-0105,2026-12-20,Amazon,1,Payment failed on the app and the coupon did not apply.
+SCN-W2-0106,2026-12-20,Google,3,உணவு சாதாரணமாக இருந்தது.
+SCN-W2-0107,2026-12-20,Zomato,1,"Box seal illa, curry full ah spill aachu."
+SCN-W2-0108,2026-12-20,Google,3,"Food was okay, nothing special this time."
+SCN-W2-0109,2026-12-20,Swiggy,5,"டெலிவரி விரைவாக வந்தது, உணவு சூடாக இருந்தது."
+SCN-W2-0110,2026-12-20,Swiggy,3,"Food was okay, nothing special this time."
+SCN-W2-0111,2026-12-20,Swiggy,4,Tasty curd rice and a generous portion. Will order again!
+SCN-W2-0112,2026-12-20,Swiggy,1,"I want a refund, otherwise I will complain to FSSAI."
+SCN-W2-0113,2026-12-20,Swiggy,1,Payment failed on the app and the coupon did not apply.
+SCN-W2-0114,2026-12-20,Google,2,"டெலிவரி விரைவாக வந்தது, ஆனால் பேக்கிங் மோசம், குழம்பு கசிவு ஏற்பட்டது."
+SCN-W2-0115,2026-12-20,Swiggy,1,Delivery was more than an hour late and the idli sambar arrived cold.
+SCN-W2-0116,2026-12-20,Amazon,1,The container leaked and the gravy spilled all over the bag.
+SCN-W2-0117,2026-12-20,Amazon,5,"Great taste today, the ghee roast was superb."
+SCN-W2-0118,2026-12-20,Swiggy,5,"Friendly staff and polite service, we felt welcome."
+SCN-W2-0119,2026-12-20,Amazon,2,"பேக்கிங் மோசம், குழம்பு கசிவு ஏற்பட்டது."
+SCN-W2-0120,2026-12-20,Zomato,4,"பிரியாணி மிகவும் சுவையாக இருந்தது, அருமை!"
+SCN-W2-0121,2026-12-20,Swiggy,3,"Taste okay thaan, nothing special."
+SCN-W2-0122,2026-12-20,Amazon,5,"உணவு அருமையாக இருந்தது, மீண்டும் ஆர்டர் செய்வேன்."
+SCN-W2-0123,2026-12-20,Swiggy,2,ஊழியர்கள் மரியாதை இல்லாமல் பேசினார்கள்.
+SCN-W2-0124,2026-12-20,Swiggy,2,The bill had an extra charge that was not on the menu.
+SCN-W2-0125,2026-12-20,Amazon,1,The curry container was not sealed and everything leaked.

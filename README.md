@@ -16,6 +16,7 @@ Unar helps restaurant teams in India make sense of hundreds of customer reviews 
 - [Quick Start](#quick-start)
 - [Social Eagle Buildathon](#social-eagle-buildathon)
 - [Buildathon Requirements and Verification](#buildathon-requirements-and-verification)
+- [Stretch goals](#stretch-goals)
 - [Key features](#key-features)
 - [Screenshots](#screenshots)
 - [Supported languages](#supported-languages)
@@ -94,6 +95,25 @@ The use case defines six completion criteria. Here is how each is implemented an
 
 See [Testing and evaluation](#testing-and-evaluation) for how to reproduce these checks.
 
+## Stretch goals
+
+The use case lists three optional stretch goals. All three are implemented.
+
+- [x] **Week-over-week trend arrows**
+  - **Implementation:** [Compare weeks](docs/comparisons.md) (`/compare`) and a dashboard toggle. Monday–Sunday weeks in India time, deduplicated across batches. Shares change in percentage points and counts change with a relative %. Each change shows an arrow, a signed change and a verdict word. The most improved and most deteriorated topic come from complaint share, with drill-down to the matching reviews. An optional AI explanation cites metric IDs and contains no numbers.
+  - **Verification:** [`test_comparison.py`](backend/tests/test_comparison.py) (15 tests: zero denominators, pp vs relative change, deduplication, workspace isolation, low samples) and the browser journeys PR4-1 and PR4-2 in [`intelligence.spec.ts`](tests/product/e2e/intelligence.spec.ts).
+  - **Status:** ✅ Automated
+- [x] **Replies in the reviewer's language**
+  - **Implementation:** [Suggested replies](docs/multilingual-replies.md) in English, Tamil or Tanglish, written on request and cached per review and language. Edits are stored separately, generation is single-flight, and language and no-refund-promise guardrails apply. Replies are never posted.
+  - **Verification:** [`test_replies.py`](backend/tests/test_replies.py) (17 tests, including concurrent generation and Tamil/Tanglish guardrails) and journey PR4-3.
+  - **Status:** ✅ Automated with the demo provider. Live-model reply quality in Tamil has not been reviewed by a native speaker.
+- [x] **Automated email every Monday**
+  - **Implementation:** a [weekly email](docs/scheduled-reports.md) at 09:00 India time covering the previous completed week, with an optional branded PDF (Tamil shaped correctly). It is off by default on both the server and the workspace, goes only to a verified recipient, and is rate-limited and queued exactly once. Retries back off, and an unknown outcome is never resent.
+  - **Verification:** [`test_email_schedule.py`](backend/tests/test_email_schedule.py) (26 tests with the capture provider and a stub SMTP server; no real email is sent), [`test_pdf_report.py`](backend/tests/test_pdf_report.py) and journeys PR4-5 and PR4-7.
+  - **Status:** ✅ Automated. Delivery through a real SMTP server has not been exercised.
+
+Also added in this release: [aspect-based sentiment](docs/ai-insights.md#aspect-based-sentiment), [Ask Unar](docs/ai-insights.md#ask-unar) (read-only questions answered from verified numbers), filter chips with linkable drill-downs, and [demo scenarios](docs/ai-insights.md#demo-scenarios).
+
 ## Key features
 
 | Area | What it does |
@@ -103,7 +123,12 @@ See [Testing and evaluation](#testing-and-evaluation) for how to reproduce these
 | Weekly insights report | Monday–Sunday (India time). Up to three complaint themes, top praises and exactly three actions, each linked to supporting reviews, beside pandas-verified numbers. |
 | Dashboard | Totals, mean rating, negative share, urgent counts and charts by sentiment, topic, platform, language and day. Chart segments drill into the matching reviews. |
 | Urgent inbox | Open high-urgency complaints first, with a detail drawer, copy-only suggested reply and resolve/reopen. |
-| Excel-safe export | UTF-8 BOM CSV with formula protection. |
+| Excel-safe export | UTF-8 BOM CSV with formula protection, optionally with aspect columns. |
+| Compare weeks | Week-over-week measures in pp and stars with verdict words, most improved and most deteriorated topic, and drill-down to the week's reviews across batches ([details](docs/comparisons.md)). |
+| Multilingual replies | Drafts in English, Tamil or Tanglish, written on request, editable and copy-only ([details](docs/multilingual-replies.md)). |
+| PDF and weekly email | Branded PDF with correct Tamil shaping, and an opt-in Monday email to a verified recipient ([details](docs/scheduled-reports.md)). |
+| Aspects | Several aspects per review with quoted evidence, aspect filters and analytics with stated denominators ([details](docs/ai-insights.md)). |
+| Ask Unar | Questions in English, Tamil or Tanglish answered from verified figures; read-only, not stored ([details](docs/ai-insights.md#ask-unar)). |
 
 **Beyond the baseline use case:**
 
@@ -138,6 +163,14 @@ See [Testing and evaluation](#testing-and-evaluation) for how to reproduce these
 | ![Weekly report with verified numbers, complaint themes, praises and three actions citing review IDs](docs/images/weekly-report.png) | ![Analytics dashboard displayed in Tamil](docs/images/dashboard-tamil.png) |
 
 ![Analysis history listing past batches with status, mode and actions](docs/images/history.png)
+
+| Compare weeks | Suggested reply in Tamil |
+|---|---|
+| ![Week-over-week comparison naming delivery as most improved and packaging as most deteriorated, with changes in percentage points and verdict words](docs/images/compare-weeks.png) | ![Review drawer showing a packaging aspect with quoted Tamil evidence and a suggested reply drafted in Tamil](docs/images/multilingual-reply.png) |
+
+| Ask Unar | Weekly email preview |
+|---|---|
+| ![Ask Unar answering a question about top complaints with verified figures, example reviews and a link to the matching reviews](docs/images/ask-unar.png) | ![Weekly email settings listing why sending is blocked, above a sandboxed preview of the report email](docs/images/weekly-email-settings.png) |
 
 All screenshots use synthetic data.
 
@@ -319,6 +352,8 @@ Backend settings come from environment variables and `backend/.env` (git-ignored
 | `UNAR_AI_MAX_COST_USD` | `0.05` | Worst-case cost ceiling per model invocation, retries included |
 | `UNAR_AI_MAX_REPORT_COST_USD` | `0.25` | Worst-case cost ceiling for one weekly report's AI insights |
 | `UNAR_INLINE_WORKER` | `false` (`true` in `.env.example`) | Run the worker inside the API process |
+| `UNAR_EMAIL_PROVIDER` | `disabled` | `disabled`, `capture` (writes files, sends nothing) or `smtp` |
+| `UNAR_SCHEDULED_EMAIL_ENABLED` | `false` | Allow automatic Monday report emails |
 
 Every setting, with defaults and Docker Compose notes: [docs/configuration.md](docs/configuration.md).
 
@@ -329,6 +364,7 @@ Click **Try demo** on the start page. Unar loads [`samples/unar-synthetic-200.cs
 - **No API key is needed**; it works offline and costs nothing.
 - **Try demo** always uses the demo provider, even when live AI is enabled.
 - Results are labelled "Demo · fixture results, not live AI" throughout the interface.
+- **Demo scenarios** on the start page load invented two-week stories, for example "delivery improves, packaging complaints rise", for trying comparisons, aspects, Tamil and Tanglish replies and the urgent inbox ([list](docs/ai-insights.md#demo-scenarios)).
 
 With the default configuration, uploaded CSVs are also analysed by the demo provider. It is designed for demonstrations, not as a substitute for a live model.
 
@@ -413,7 +449,7 @@ All routes are under `/api/v1` and use the `unar_session` cookie created by `POS
 |---|---|---|
 | Backend tests | API, validation, processing, retries, isolation, dashboard and report maths, export, AI chains with scripted providers | `cd backend && python -m pytest tests -q --cov=app` |
 | Frontend tests and checks | Components, filters, i18n, motion; TypeScript; ESLint; production build | `cd frontend && npm test && npm run typecheck && npm run lint && npm run build` |
-| Browser end-to-end | 11 user journeys on desktop and mobile, plus a 5-width responsive sweep, with axe accessibility checks | `cd frontend && npx playwright test` |
+| Browser end-to-end | 20 user journeys (including the customer-intelligence journeys PR4-1 to PR4-8) on desktop and mobile, plus 5-width responsive sweeps in English and Tamil, with axe accessibility checks | `cd frontend && npx playwright test` |
 | Demo-provider evaluation | 304-review synthetic English/Tamil/Tanglish benchmark plus guardrail cases, metrics per language ([details](docs/ai-evaluation.md); offline, free) | `python tests/product/ai_eval.py` |
 | Live AI evaluation | The same benchmark against the configured live model (**paid**, asks for confirmation; not yet run) | `python tests/product/ai_eval.py --live` |
 
@@ -442,7 +478,9 @@ Unar ships a Docker Compose stack for local or self-managed hosting; no hosted i
 
 - **No user accounts.** Each browser gets an anonymous workspace; there is no sign-in, sharing or roles.
 - **CSV import only.** There are no platform integrations, and replies are drafted, never posted.
-- **English output.** Summaries and replies are in English, even for Tamil reviews.
+- **English summaries.** Summaries are in English for every review. Suggested replies can be drafted in English, Tamil or Tanglish.
+- **Email** has been tested with the capture provider and a stub SMTP server only. Delivery through a real mail server, and spam-filter behaviour, have not been verified.
+- **Reviews analysed before this release** have no aspects and are not re-analysed automatically, to avoid extra AI cost.
 - **Tamil interface strings** are machine-drafted and await native-speaker review.
 - **The demo provider** is rule-based and intended for demonstrations.
 - **Live-model quality** has been evaluated only on a small synthetic set, with no bilingual human review of outputs.
@@ -455,11 +493,6 @@ Unar ships a Docker Compose stack for local or self-managed hosting; no hosted i
 
 Planned enhancements; none of these are implemented yet:
 
-- Week-over-week comparison with trend indicators
-- Suggested replies in the reviewer's original language
-- Automated weekly email report every Monday
-- Aspect-based sentiment analysis
-- PDF report export
-- Conversational analytics over reviews
-- Larger, human-reviewed multilingual evaluation datasets
+- Larger, human-reviewed multilingual evaluation datasets, including Tamil and Tanglish reply quality
+- Opt-in re-analysis of older batches for aspects, with a cost estimate first
 - Team workspaces with sign-in and roles

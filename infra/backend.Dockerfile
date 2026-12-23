@@ -14,7 +14,7 @@ WORKDIR /app/backend
 COPY backend/app ./app
 COPY backend/alembic ./alembic
 COPY backend/alembic.ini ./alembic.ini
-COPY samples/unar-synthetic-200.csv /app/samples/unar-synthetic-200.csv
+COPY samples/unar-synthetic-200.csv samples/unar-scenario-*.csv /app/samples/
 USER unar
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --retries=6 \
