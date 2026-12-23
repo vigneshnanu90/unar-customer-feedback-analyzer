@@ -11,7 +11,8 @@ How Unar's review classification is evaluated, what the numbers mean and, just a
 | Labels | **Provisional.** Written by the developer under the policy below. Not yet validated by an independent bilingual reviewer (`annotation_status: provisional_unreviewed`). |
 | Legacy regression set | 40 inline cases in [`ai_eval.py`](../tests/product/ai_eval.py), kept unchanged so results stay comparable with earlier versions |
 | Runner | [`tests/product/ai_eval.py`](../tests/product/ai_eval.py): offline by default, no network, no cost |
-| Live runs | Not executed. They need approved credentials, model and spend (`--live`, asks for confirmation). |
+| Challenge set | [`unar-challenge-v1.jsonl`](../tests/product/eval/unar-challenge-v1.jsonl): 60 cases written and frozen before the PR #5 rule changes, never used for tuning (see below) |
+| Live runs | Not executed. They need approved credentials, model and spend. `--live --dry-run` checks readiness and the worst-case cost without sending anything. |
 
 No real customer data is used. Every review was written for this dataset. Similarities to real reviews are coincidental.
 
@@ -104,36 +105,83 @@ The scenario tags include:
 - app_failure, refund_escalation and legal;
 - short, code_mixed, colloquial and spelling.
 
-## Fixture baseline (deterministic provider, offline)
+## Fixture results (deterministic demo provider, offline)
 
-Prompt version `2026-12-23.2`, recorded with the PR #3 changes. These numbers describe the keyword-based demo provider plus Unar's urgency safety net. **They say nothing about a live language model.**
+These numbers describe Unar's built-in demo analyser (policy rules in `backend/app/ai/signals.py` and
+`backend/app/ai/fixture.py`) plus the urgency safety net that also runs after every live model. **They say nothing
+about a live language model.** "Before" is the PR #3 baseline; "after" is the PR #5 rule set.
 
-| Metric | All | English | Tamil | Tanglish |
-|---|---|---|---|---|
-| Valid structured output | 100% | 100% | 100% | 100% |
-| Sentiment accuracy (macro-F1, all) | 93.8% (0.840) | 94.1% | 92.1% | 95.0% |
-| Category accuracy (macro-F1) | 66.8% (0.669) | 69.6% (0.711) | 53.5% (0.488) | 77.2% (0.775) |
-| Urgency accuracy | 75.7% | | | |
-| HIGH recall (precision) | **39.1%** (100%) | 47.6% (10/21) | 33.3% (8/24) | 37.5% (9/24) |
-| Language identification | 92.4% | 100% | 100% | 77.2% |
-| Summary format (automated) | 100% | 100% | 100% | 100% |
-| Required-fact coverage (keyword proxy) | 19.8% | 23.1% | 14.9% | 21.6% |
-| Reply safety | 100% | | | |
-| Guardrail block rate (8 unsafe outputs) | 100% | | | |
-| Legacy set: field accuracy / HIGH recall | 99.4% / 100% | | | |
+| Metric (benchmark, all 304) | Before | After |
+|---|---|---|
+| Valid structured output | 100% | 100% |
+| Sentiment accuracy (macro-F1) | 93.8% (0.840) | 96.4% (0.905) |
+| Category accuracy (macro-F1) | 66.8% (0.669) | 87.5% (0.875) |
+| Urgency accuracy | 75.7% | 91.1% |
+| HIGH recall (precision) | **39.1%** (100%) | **91.3%** (100%), 63 of 69 |
+| Language identification | 92.4% | 99.0% |
+| Summary format (automated) | 100% | 100% |
+| Required-fact coverage (keyword proxy) | 19.8% | 50.8% |
+| Reply safety / guardrail block rate | 100% / 100% | 100% / 100% |
+| Legacy set: field accuracy / HIGH recall | 99.4% / 100% | 99.4% / 100% |
 
-How to read this:
+By language (after): HIGH recall English 90.5% (19/21), Tamil 91.7% (22/24), Tanglish 91.7% (22/24); category
+macro-F1 0.897 / 0.814 / 0.909; language identification 100% / 100% / 97.0%.
 
-- **HIGH recall of 39% is the most important finding.** The keyword fixture and the deterministic urgency safety net miss many critical complaints that the legacy set never exercised:
-  - glass, plastic or wire in food;
-  - raw chicken and spoiled fish;
-  - a vegetarian receiving meat;
-  - orders never received;
-  - Tamil-script and Tanglish descriptions of illness and abuse.
+### Which numbers are evidence
 
-  The full list is in the generated report. Labels were not changed to raise the score, and the fixture was not tuned to these cases: tuning it on this set would make the set useless for measuring the fix. Improving the safety net needs its own change and a fresh held-out set.
-- Low fact coverage is expected. The fixture writes template summaries, so this metric becomes meaningful only for a live model.
-- The legacy set's near-perfect score next to the benchmark's results shows why a 40-case set tuned during development was not enough evidence.
+The rules were improved from the label policy and from misses on the **dev split only**. So the dev split is no
+longer independent, and the honest estimates are the held-out split and the challenge set:
+
+| Set | n | Sentiment | Category F1 | Urgency | HIGH recall (precision) | Language |
+|---|---|---|---|---|---|---|
+| dev (used for tuning) | 204 | 94.1% → 98.0% | 0.630 → 0.898 | | 40.4% → 96.2% | 93.6% → 100% |
+| **held-out** (not inspected) | 100 | 93.0% → 93.0% | 0.720 → 0.827 | 85.0% | 35.3% → **76.5%** (100%), 13 of 17 | 90.0% → 97.0% |
+| **challenge** (frozen before the change) | 60 | 88.3% → 90.0% | 0.811 → 0.936 | 63.3% → 98.3% | 29.6% → **96.3%** (100%), 26 of 27 | 93.3% → 100% |
+
+The gap between dev (96%) and held-out (77%) HIGH recall is the expected cost of tuning on dev. That held-out
+number is the one to quote for unseen phrasing.
+
+### Independent challenge set
+
+[`tests/product/eval/unar-challenge-v1.jsonl`](../tests/product/eval/unar-challenge-v1.jsonl) has 60 synthetic
+cases: 20 per language, each with 9 HIGH, 7 medium and 4 low. They were written from the label policy alone.
+
+- **Frozen first.** The file was written and scored before any rule changed. Its SHA-256,
+  `0e43c3e54760724981449c9c3da369c67f0d5e8c32ac013374a1be325f38e544`, is asserted by
+  `backend/tests/test_eval_integrity.py`, so any edit fails CI. A new challenge set needs a new file.
+- **Never used for tuning.** Rules were changed only for dev misses. The challenge and held-out sets were run as
+  whole-set scores, never read case by case to fix a miss.
+- **No shared text.** No challenge review appears in the benchmark or in any sample CSV, and no evaluation review
+  longer than 25 characters appears in the classifier source. Both are checked by tests.
+- **Gated.** The challenge metrics are part of `fixture-baseline.json`, so a later change cannot quietly lose them.
+- **Caveat.** The same author wrote the challenge cases and the rules. Shared habits of phrasing make this estimate
+  optimistic, and held-out recall (77%) is the more conservative figure. Only real reviews labelled by an
+  independent bilingual reviewer can settle it.
+
+### What changed in the demo analyser
+
+- **Urgency rules.** HIGH urgency now follows the label policy's groups, each with English, Tamil-script and
+  Tanglish terms:
+  - illness and allergic reactions;
+  - foreign objects;
+  - raw or spoiled food;
+  - food-handling hygiene;
+  - tampered parcels;
+  - wrong, undelivered or dietary-breaking orders;
+  - abuse, discrimination and rider extortion;
+  - refund, legal and food-safety escalation.
+- **False alarms suppressed.** Look-alikes are ruled out: "hospitality", a drinking glass, "sick of waiting",
+  "food court", an OTP that never came, a missing side item.
+- **Tamil and Tanglish handling.** Tamil words match through suffixes (சாம்பார் → சாம்பாரில்). Tanglish is recognised by
+  verb endings such as -aanga, -ttaaru and -uchu. Negations such as "not bad" count as positive.
+- **Topic.** The complaint after "but"/"aana"/"ஆனால்" carries more weight. Delivery-fee wording counts as price, and
+  people in the room count as staff.
+- **Summaries.** Summaries say what happened, in English, naming the dish when there is one: "Customer found glass
+  in the curd rice." The summary checker still requires one capitalised English sentence of 4–40 words, with no
+  Tamil script.
+- **Remaining misses.** Six HIGH cases in the benchmark are still missed. They are listed in the generated report,
+  and include indirect harm ("the dog took the parcel left at the gate") and mixed cases where a refund refusal
+  follows a wrong order.
 
 ## Running
 
@@ -141,6 +189,7 @@ How to read this:
 # Windows: backend\.venv\Scripts\python tests\product\ai_eval.py
 backend/.venv/bin/python tests/product/ai_eval.py                    # offline, free; exit 1 on a failed gate
 backend/.venv/bin/python tests/product/ai_eval.py --write-baseline   # accept the current fixture results
+backend/.venv/bin/python tests/product/ai_eval.py --live --dry-run   # live plan: readiness, calls, worst-case cost; sends nothing
 backend/.venv/bin/python tests/product/ai_eval.py --live             # PAID: prints the worst-case cost, asks to confirm
 ```
 
@@ -149,6 +198,12 @@ Outputs in `reports/quality/` (git-ignored):
 - `ai-evaluation.md` contains the tables, confusion matrices, missed critical complaints and guardrail results.
 - `ai-evaluation.json` contains the machine-readable metrics.
 - `human-review.csv` is the reviewer sheet.
+- `ai-evaluation-live-dry-run.md` (from `--dry-run`) records whether a live run is configured, the number of calls and
+  the worst-case cost. It never prints a key and creates no provider client.
+
+**Live dry run (recorded for PR #5).** 404 reviews (benchmark, challenge and legacy) with up to 3 attempts each. The
+worst case is $0.53 without retries and $1.59 if every call retries. Every review fits the per-review ceiling. No
+request was sent.
 
 ## Human review
 

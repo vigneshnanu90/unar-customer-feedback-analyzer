@@ -4,7 +4,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { isActive, useAnalysisStatus, useDashboard } from "@/api/hooks";
 import { useActiveAnalysis } from "@/components/ActiveAnalysis";
 import { ModeBadge } from "@/components/StatusBadges";
-import { EmptyState, ErrorState, PageHeader } from "@/components/States";
+import { EmptyState, ErrorState, PageHeader, Loading } from "@/components/States";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -119,7 +119,7 @@ export function DashboardPage() {
       {dash.isError ? (
         <ErrorState error={dash.error} onRetry={() => void dash.refetch()} />
       ) : !d ? (
-        <div className="flex flex-col gap-4" aria-busy="true" aria-label={t("common.loading")}>
+        <Loading className="flex flex-col gap-4">
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {[0, 1, 2, 3].map((i) => (
               <Skeleton key={i} className="h-[108px]" />
@@ -130,7 +130,7 @@ export function DashboardPage() {
               <Skeleton key={i} className="h-[300px]" />
             ))}
           </div>
-        </div>
+        </Loading>
       ) : (
         <FadeIn className="flex flex-col gap-4">
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

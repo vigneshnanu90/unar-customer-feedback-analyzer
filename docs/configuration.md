@@ -17,7 +17,7 @@ Backend settings are defined in [`backend/app/config.py`](../backend/app/config.
 | `UNAR_MAX_UPLOAD_BYTES` | `2097152` | Upload size limit (2 MB) |
 | `UNAR_MAX_UPLOAD_ROWS` | `2000` | Upload row limit |
 | `UNAR_SAMPLES_DIR` | `samples/` at the repository root | Folder containing the demo dataset |
-| `UNAR_DEMO_DATASET` | `unar-synthetic-200.csv` | File used by **Try demo** |
+| `UNAR_DEMO_DATASET` | `unar-synthetic-200.csv` | File used by the "200 mixed reviews" demo scenario (the `standard` dataset) |
 
 ### AI provider
 
@@ -43,7 +43,7 @@ Backend settings are defined in [`backend/app/config.py`](../backend/app/config.
 | `UNAR_AI_MAX_RETRIES` | `2` | Retries after the first attempt |
 | `UNAR_AI_BACKOFF_SECONDS` | `1` | Base for exponential backoff |
 
-A live provider is used only when `UNAR_LIVE_AI_ENABLED=true` and its key, model (plus region for Gemini), both prices, a positive cost ceiling and a positive output allowance are set. Otherwise starting an analysis of an uploaded CSV returns `503 live_ai_disabled`, listing what is missing. **Try demo** is unaffected.
+A live provider is used only when `UNAR_LIVE_AI_ENABLED=true` and its key, model (plus region for Gemini), both prices, a positive cost ceiling and a positive output allowance are set. Otherwise starting an analysis of an uploaded CSV returns `503 live_ai_disabled`, listing what is missing. The demo is unaffected.
 
 ## Docker Compose
 

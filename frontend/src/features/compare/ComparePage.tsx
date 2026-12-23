@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { reportPdfUrl, type Comparison, type DistributionDelta } from "@/api/client";
 import { useCompare, useCompareNarrative, useCompareWeeks, type CompareParams, type ReviewFilters } from "@/api/hooks";
 import { ModeBadge } from "@/components/StatusBadges";
-import { EmptyState, ErrorState, PageHeader } from "@/components/States";
+import { EmptyState, ErrorState, PageHeader, Loading } from "@/components/States";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select } from "@/components/ui/input";
@@ -277,7 +277,7 @@ function Narrative({ params, cmp }: { params: CompareParams; cmp: Comparison }) 
             </ul>
             <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
               <ModeBadge mode={data.mode} short />
-              {t("compare.narrativeNote", { provider: data.provider, mode: data.mode })}
+              {data.mode === "demo" ? t("compare.narrativeDemo") : t("compare.narrativeNote", { provider: data.provider, mode: data.mode })}
             </p>
           </div>
         ) : null}
@@ -367,10 +367,10 @@ export function ComparePage() {
         params.mode === "custom" && weeks.isSuccess && weekOptions.length === 0 ? (
           <EmptyState title={t("compare.empty")} />
         ) : (
-          <div className="flex flex-col gap-3" aria-busy="true" aria-label={t("common.loading")}>
+          <Loading className="flex flex-col gap-3">
             <Skeleton className="h-24" />
             <Skeleton className="h-72" />
-          </div>
+          </Loading>
         )
       ) : c.current.uploaded === 0 && c.previous.uploaded === 0 ? (
         <EmptyState title={t("compare.empty")}>

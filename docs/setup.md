@@ -51,7 +51,7 @@ curl http://127.0.0.1:8000/health/live     # {"status":"ok"}
 curl http://127.0.0.1:8000/health/ready    # {"status":"ok","database":"ok"}
 ```
 
-Open http://localhost:5173, choose **Try demo**, and wait for the 200 demo reviews to finish analysing. Then upload `samples/unar-synthetic-20.csv` from **Upload CSV**.
+Open http://localhost:5173, choose **Explore the two-week demo**, and wait for the demo reviews to finish analysing. Then upload `samples/unar-synthetic-20.csv` from **Upload CSV**.
 
 ## Running the worker separately
 

@@ -5,7 +5,7 @@ import { reportPdfUrl, type Report } from "@/api/client";
 import { useReport, useRequestInsights, useWeeks } from "@/api/hooks";
 import { useActiveAnalysis } from "@/components/ActiveAnalysis";
 import { ModeBadge } from "@/components/StatusBadges";
-import { EmptyState, ErrorState, PageHeader } from "@/components/States";
+import { EmptyState, ErrorState, PageHeader, Loading } from "@/components/States";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -199,14 +199,14 @@ export function ReportsPage() {
       ) : weeks.data && weeks.data.length === 0 ? (
         <EmptyState title={t("report.insufficient")} />
       ) : !r ? (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]" aria-busy="true" aria-label={t("common.loading")}>
+        <Loading className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="flex flex-col gap-4">
             <Skeleton className="h-10 w-2/3" />
             <Skeleton className="h-40" />
             <Skeleton className="h-40" />
           </div>
           <Skeleton className="h-80" />
-        </div>
+        </Loading>
       ) : (
         <FadeIn className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
           <article className="max-w-[720px]">

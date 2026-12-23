@@ -37,6 +37,18 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
   );
 }
 
+/** A loading placeholder screen readers announce: role="status" with a text label; the skeletons inside are
+ *  decorative (aria-hidden). Never put aria-label on a plain div: it has no role to name. */
+export function Loading({ className, label, children }: { className?: string; label?: string; children?: ReactNode }) {
+  const { t } = useI18n();
+  return (
+    <div role="status" className={className}>
+      <span className="sr-only">{label ?? t("common.loading")}</span>
+      {children}
+    </div>
+  );
+}
+
 export function PageHeader({ title, subtitle, actions }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">

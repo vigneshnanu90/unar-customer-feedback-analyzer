@@ -21,6 +21,9 @@ const EXAMPLES = [
   "இந்த வாரம் புகார்கள் என்ன?",
 ];
 
+const SHOWN_FACTS = 4;
+const SHOWN_REVIEWS = 3;
+
 interface Turn {
   id: number;
   question: string;
@@ -51,34 +54,39 @@ function AnswerCard({ answer }: { answer: AskAnswer }) {
       </div>
     );
   }
+  // One plain-language headline first; the verified figures under it; the full computed sentence, any further
+  // figures and the wording note fold away under "How this was worked out".
+  const headline = answer.wording?.text ?? (answer.status === "no_data" ? t("ask.noData") : answer.answer);
+  const shown = answer.facts.slice(0, SHOWN_FACTS);
+  const more = answer.facts.slice(SHOWN_FACTS);
+  const factList = (facts: AskAnswer["facts"]) => (
+    <dl className="grid gap-2 sm:grid-cols-2">
+      {facts.map((f) => (
+        <div key={f.id} className="rounded-[var(--radius-sm)] border border-border bg-slate-50 px-3 py-2">
+          <dt className="text-xs text-muted">{f.label}</dt>
+          <dd className="tabular text-sm font-semibold">{f.display}</dd>
+        </div>
+      ))}
+    </dl>
+  );
   return (
     <div className="flex flex-col gap-3">
+      <p className="text-[15px] leading-relaxed">{headline}</p>
       {answer.period ? <p className="text-xs text-muted">{t("ask.period", { period: answer.period })}</p> : null}
-      {answer.wording ? <p className="text-[15px] leading-relaxed">{answer.wording.text}</p> : null}
-      <p className={answer.wording ? "text-sm text-muted" : "text-[15px]"}>
-        {answer.status === "no_data" ? t("ask.noData") : answer.answer}
-      </p>
-      {answer.facts.length > 0 ? (
+      {shown.length > 0 ? (
         <section aria-label={t("ask.facts")}>
           <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted">
             <ShieldCheck className="size-3.5 text-positive-fg" aria-hidden="true" />
             {t("ask.facts")}
           </p>
-          <dl className="grid gap-2 sm:grid-cols-2">
-            {answer.facts.map((f) => (
-              <div key={f.id} className="rounded-[var(--radius-sm)] border border-border bg-slate-50 px-3 py-2">
-                <dt className="text-xs text-muted">{f.label}</dt>
-                <dd className="tabular text-sm font-semibold">{f.display}</dd>
-              </div>
-            ))}
-          </dl>
+          {factList(shown)}
         </section>
       ) : null}
       {answer.reviews.length > 0 ? (
         <section aria-label={t("ask.reviews")}>
           <p className="mb-1.5 text-xs font-medium text-muted">{t("ask.reviews")}</p>
           <ul className="flex flex-col gap-2">
-            {answer.reviews.map((r) => (
+            {answer.reviews.slice(0, SHOWN_REVIEWS).map((r) => (
               <li key={r.id} className="rounded-[var(--radius-sm)] border border-border px-3 py-2">
                 <p className="line-clamp-2 text-sm" lang={textLang(r.excerpt)}>
                   {r.excerpt}
@@ -96,22 +104,33 @@ function AnswerCard({ answer }: { answer: AskAnswer }) {
           </ul>
         </section>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2">
-        {href ? (
+      {href ? (
+        <div>
           <Button size="sm" variant="secondary" asChild>
             <Link to={href}>
               {t("ask.openReviews")}
               <ArrowRight aria-hidden="true" />
             </Link>
           </Button>
-        ) : null}
-        {answer.wording ? (
-          <span className="flex items-center gap-1.5 text-xs text-muted">
-            <ModeBadge mode={answer.wording.mode} short />
-            {t("ask.wordingNote", { provider: answer.wording.provider, mode: answer.wording.mode })}
-          </span>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
+      {answer.wording || more.length > 0 ? (
+        <details className="text-sm text-muted">
+          <summary className="cursor-pointer select-none text-xs font-medium hover:text-ink">{t("ask.details")}</summary>
+          <div className="mt-2 flex flex-col gap-2">
+            {answer.wording ? <p>{answer.status === "no_data" ? t("ask.noData") : answer.answer}</p> : null}
+            {more.length > 0 ? factList(more) : null}
+            {answer.wording ? (
+              <p className="flex items-center gap-1.5 text-xs">
+                <ModeBadge mode={answer.wording.mode} short />
+                {answer.wording.mode === "demo"
+                  ? t("ask.wordingDemo")
+                  : t("ask.wordingNote", { provider: answer.wording.provider, mode: answer.wording.mode })}
+              </p>
+            ) : null}
+          </div>
+        </details>
+      ) : null}
     </div>
   );
 }
@@ -182,7 +201,7 @@ export function AskPage() {
               ) : turn.error ? (
                 <ErrorState error={turn.error} onRetry={() => send(turn.question)} />
               ) : (
-                <p className="flex items-center gap-2 text-sm text-muted" aria-busy="true">
+                <p role="status" className="flex items-center gap-2 text-sm text-muted">
                   <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
                   {t("ask.thinking")}
                 </p>

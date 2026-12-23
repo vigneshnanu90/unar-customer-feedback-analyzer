@@ -88,3 +88,10 @@ def test_read_upload_again(client_a):
     up = upload(client_a).json()
     again = client_a.get(f"/api/v1/uploads/{up['id']}").json()
     assert again["valid_rows"] == 20 and again["preview"] == up["preview"]
+
+
+def test_buildathon_demonstration_csv_uploads_cleanly(client_a):
+    """The file the five-minute demo uploads live: every row valid, two weeks, all three languages."""
+    body = upload(client_a, "unar-buildathon-demo.csv").json()
+    assert (body["status"], body["total_rows"], body["valid_rows"], body["excluded_rows"]) == ("validated", 36, 36, 0)
+    assert start(client_a, body["id"]).status_code in (201, 202)

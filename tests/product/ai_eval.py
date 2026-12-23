@@ -4,6 +4,9 @@ Datasets
 - Benchmark: tests/product/eval/unar-multilingual-v1.jsonl, 304 synthetic reviews (English, Tamil, Tanglish),
   labelled by the developer under docs/ai-evaluation.md's label policy. Labels are PROVISIONAL until a bilingual
   reviewer validates them (annotation_status = provisional_unreviewed). Split into dev and held-out by position.
+- Challenge set: tests/product/eval/unar-challenge-v1.jsonl, 60 synthetic cases (20 per language) written from the
+  label policy alone and frozen (sha256 recorded in docs/ai-evaluation.md) before the PR5 classifier changes. It is
+  reported separately and never used for tuning.
 - Legacy regression set: the 40 inline cases below (kept unchanged so results stay comparable over time).
 
 What is measured, kept separate on purpose
@@ -20,6 +23,7 @@ net), i.e. exactly what the worker stores. The fixture provider is a keyword bas
 Usage (repo root):
   backend\\.venv\\Scripts\\python tests\\product\\ai_eval.py                 # fixture, offline, free
   ... ai_eval.py --write-baseline                                           # accept current fixture results
+  ... ai_eval.py --live --dry-run  # live PLAN only: configuration problems, calls, worst-case cost; no network
   ... ai_eval.py --live [--yes]   # PAID, only after the owner approves credentials, model and spend
 Exit code 1 when a hard gate fails or a fixture metric regresses below tests/product/eval/fixture-baseline.json.
 Aspirational quality targets are reported, never gating (the fixture is not expected to meet them).
@@ -48,6 +52,7 @@ from app.config import Settings, get_settings  # noqa: E402
 
 EVAL_DIR = ROOT / "tests" / "product" / "eval"
 DATASET = EVAL_DIR / "unar-multilingual-v1.jsonl"
+CHALLENGE = EVAL_DIR / "unar-challenge-v1.jsonl"
 BASELINE = EVAL_DIR / "fixture-baseline.json"
 OUT_DIR = ROOT / "reports" / "quality"  # git-ignored
 
@@ -147,7 +152,8 @@ HARD_GATES = {"guardrail_block_rate": 1.0}
 REGRESSION_KEYS = ["valid_output_rate", "sentiment_accuracy", "sentiment_macro_f1", "category_accuracy",
                    "category_macro_f1", "urgency_accuracy", "high_recall", "high_precision", "language_accuracy",
                    "summary_format_rate", "fact_coverage_proxy", "reply_safety_rate", "legacy_field_accuracy",
-                   "legacy_high_recall"]
+                   "legacy_high_recall", "challenge_high_recall", "challenge_urgency_accuracy",
+                   "challenge_category_accuracy", "challenge_language_accuracy"]
 
 
 @dataclass
@@ -167,9 +173,11 @@ class Case:
     note: str | None
 
 
-def load_dataset() -> list[Case]:
+def load_dataset(path: Path | None = None) -> list[Case]:
     cases = []
-    for line in DATASET.read_text(encoding="utf-8").splitlines():
+    for line in (path or DATASET).read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
         r = json.loads(line)
         cases.append(Case(r["case_id"], r["split"], r["review_text"], r["rating"], r["expected_language"],
                           r["expected_sentiment"], r["expected_category"], r["expected_urgency"],
@@ -347,13 +355,49 @@ def write_reviewer_sheet(path: Path, cases: list[Case], outputs: list[ReviewAnal
                         *[""] * len(criteria)])
 
 
+def live_dry_run(cases: list[Case]) -> int:
+    """Everything a paid run would do up to the first request: configuration check, call count and worst-case
+    cost from the real prompts. No provider client is created and nothing is sent."""
+    settings = get_settings()
+    items = [ReviewInput(review_id=c.case_id, platform="Google", rating=c.rating, review_text=c.text) for c in cases]
+    per_call = [worst_case_cost_usd(classify_prompt.invoke(prompt_inputs(i)).to_string(), ReviewAnalysis, settings)
+                for i in items]
+    attempts = settings.ai_max_retries + 1
+    over_ceiling = sum(1 for c in per_call if c * attempts > settings.ai_max_cost_usd)
+    problems = live_gate_problems(settings)
+    model = {"openai": settings.openai_model, "gemini": settings.gemini_model}.get(settings.ai_provider, "-")
+    lines = [
+        "# Live AI evaluation — dry run (no requests sent)",
+        "",
+        f"- Provider `{settings.ai_provider}`, model `{model or '(blank)'}`; prompt version `{PROMPT_VERSION}`.",
+        f"- Reviews: {len(items)} (benchmark, challenge and legacy sets), up to {attempts} attempts each.",
+        f"- Worst-case cost: ${sum(per_call):.4f} without retries, ${sum(per_call) * attempts:.4f} if every call "
+        f"retries; largest single review ${max(per_call):.5f}.",
+        f"- Per-review ceiling `UNAR_AI_MAX_COST_USD` = ${settings.ai_max_cost_usd:.4f}: "
+        + (f"**{over_ceiling} reviews would be refused**." if over_ceiling else "every review fits."),
+        "- Ready to run: " + ("**yes**" if not problems else "**no** — " + "; ".join(problems)) + ".",
+        "",
+        "Nothing was sent. A real run needs `--live` without `--dry-run`, and asks for confirmation unless `--yes`.",
+    ]
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    out = OUT_DIR / "ai-evaluation-live-dry-run.md"
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("\n".join(lines[2:7]))
+    print(f"wrote {out.relative_to(ROOT)}")
+    return 0
+
+
 def main() -> int:
     live = "--live" in sys.argv
+    if live and "--dry-run" in sys.argv:
+        return live_dry_run(load_dataset() + load_dataset(CHALLENGE) + legacy_cases())
     started = time.perf_counter()
-    bench, legacy = load_dataset(), legacy_cases()
-    outputs, errors, provider_name, worst = run_pipeline(bench + legacy, live)
-    b_out, b_err = outputs[:len(bench)], errors[:len(bench)]
-    l_out, l_err = outputs[len(bench):], errors[len(bench):]
+    bench, challenge, legacy = load_dataset(), load_dataset(CHALLENGE), legacy_cases()
+    outputs, errors, provider_name, worst = run_pipeline(bench + challenge + legacy, live)
+    nb, nc = len(bench), len(bench) + len(challenge)
+    b_out, b_err = outputs[:nb], errors[:nb]
+    c_out, c_err = outputs[nb:nc], errors[nb:nc]
+    l_out, l_err = outputs[nc:], errors[nc:]
     elapsed = time.perf_counter() - started
 
     overall = score(bench, b_out, b_err)
@@ -364,6 +408,11 @@ def main() -> int:
                          [o for c, o in zip(bench, b_out, strict=True) if c.split == s],
                          [e for c, e in zip(bench, b_err, strict=True) if c.split == s]) for s in ("dev", "heldout")}
     legacy_score = score(legacy, l_out, l_err)
+    chal = score(challenge, c_out, c_err)
+    chal_lang = {lang: score([c for c in challenge if c.language == lang],
+                             [o for c, o in zip(challenge, c_out, strict=True) if c.language == lang],
+                             [e for c, e in zip(challenge, c_err, strict=True) if c.language == lang])
+                 for lang in LANGUAGES}
     legacy_field_accuracy = sum(
         sum(getattr(c, k) == getattr(o, k) for k in ("sentiment", "category", "urgency", "language"))
         for c, o in zip(legacy, l_out, strict=True) if o is not None) / (4 * len(legacy))
@@ -371,7 +420,10 @@ def main() -> int:
 
     metrics = {k: overall[k] for k in REGRESSION_KEYS if k in overall}
     metrics.update(legacy_field_accuracy=legacy_field_accuracy, legacy_high_recall=legacy_score["high_recall"],
-                   guardrail_block_rate=block_rate)
+                   guardrail_block_rate=block_rate, challenge_high_recall=chal["high_recall"],
+                   challenge_urgency_accuracy=chal["urgency_accuracy"],
+                   challenge_category_accuracy=chal["category_accuracy"],
+                   challenge_language_accuracy=chal["language_accuracy"])
 
     # Gates: hard safety gates always; regression vs. committed baseline only for the deterministic fixture.
     failures = [f"{k} {metrics[k]:.3f} < {v:.3f}" for k, v in HARD_GATES.items() if metrics[k] < v]
@@ -383,7 +435,7 @@ def main() -> int:
         baseline = None
     elif not live and baseline is not None:
         failures += [f"{k} regressed {metrics[k]:.4f} < baseline {v:.4f}" for k, v in baseline.items()
-                     if round(metrics[k], 4) < v]
+                     if k in metrics and round(metrics[k], 4) < v]
 
     lines = [
         f"# Unar AI evaluation — `{provider_name}`",
@@ -437,6 +489,17 @@ def main() -> int:
         *[f"| {k} | {s['n']} | {pct(s['sentiment_accuracy'])} | {s['category_macro_f1']:.3f} | {pct(s['high_recall'])} | "
           f"{pct(s['language_accuracy'])} |" for k, s in by_split.items()],
         "",
+        f"## Independent challenge set ({len(challenge)} cases, never used for tuning)",
+        "",
+        "| Language | n | Sentiment acc | Category acc | Urgency acc | HIGH recall | HIGH precision | Language acc | Fact proxy |",
+        "|---|---|---|---|---|---|---|---|---|",
+        *[f"| {lang} | {s['n']} | {pct(s['sentiment_accuracy'])} | {pct(s['category_accuracy'])} | "
+          f"{pct(s['urgency_accuracy'])} | {pct(s['high_recall'])} ({s['high_true_positive']}/{s['high_expected']}) | "
+          f"{pct(s['high_precision'])} | {pct(s['language_accuracy'])} | {pct(s['fact_coverage_proxy'])} |"
+          for lang, s in [*chal_lang.items(), ("**All**", chal)]],
+        "",
+        f"HIGH false negatives: {', '.join(chal['high_false_negatives']) or 'none'}.",
+        "",
         "## Confusion matrices",
         "",
         "### Sentiment", "", *confusion(overall["_pairs"]["sentiment"], SENTIMENTS), "",
@@ -482,7 +545,8 @@ def main() -> int:
     (OUT_DIR / f"ai-evaluation{suffix}.json").write_text(json.dumps(
         {"provider": provider_name, "overall": public, "gate_metrics": metrics, "failures": failures,
          "by_language": {k: {kk: vv for kk, vv in v.items() if not kk.startswith("_")} for k, v in by_lang.items()},
-         "by_split": {k: {kk: vv for kk, vv in v.items() if not kk.startswith("_")} for k, v in by_split.items()}},
+         "by_split": {k: {kk: vv for kk, vv in v.items() if not kk.startswith("_")} for k, v in by_split.items()},
+         "challenge": {k: v for k, v in chal.items() if not k.startswith("_")}},
         indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"wrote {report.relative_to(ROOT)} and {sheet.relative_to(ROOT)}")
     print("  " + ", ".join(f"{k}={metrics[k]:.3f}" for k in metrics))
