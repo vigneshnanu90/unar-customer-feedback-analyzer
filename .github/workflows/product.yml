@@ -1,4 +1,4 @@
-# Unar product CI (separate from the framework's template.yml). Runs tests only; never deploys.
+# Unar CI: backend, frontend and Compose checks. Runs tests only; never deploys.
 name: product
 
 on:

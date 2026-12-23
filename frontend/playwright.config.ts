@@ -3,7 +3,7 @@ import Module from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-/* Browser E2E for Unar. Specs live in tests/product/e2e (quality task scope).
+/* Browser E2E for Unar. Specs live in tests/product/e2e.
  * Runs the real FastAPI app (fixture provider, live AI off) on PostgreSQL plus the Vite dev server.
  * Uses the locally installed Microsoft Edge (channel msedge) so no browser download is needed. */
 const here = path.dirname(fileURLToPath(import.meta.url));

@@ -1,22 +1,89 @@
-.runs/
-.session/
+# ---------------------------------------------------------------------------
+# Secrets and local environment (never commit real values; keep the examples)
+# ---------------------------------------------------------------------------
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+.venv/
+venv/
 __pycache__/
 *.py[cod]
-.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# ---------------------------------------------------------------------------
+# Node / frontend
+# ---------------------------------------------------------------------------
 node_modules/
 dist/
 coverage/
-.pytest_cache/
 *.tsbuildinfo
-.ruff_cache/
-.mypy_cache/
 .npm-install.log
+npm-debug.log*
+
+# ---------------------------------------------------------------------------
+# Test, evaluation and generated reports (Playwright, AI evaluation, audits)
+# ---------------------------------------------------------------------------
+/reports/
 test-results/
 playwright-report/
 blob-report/
-.claude/settings.local.json
+
+# ---------------------------------------------------------------------------
+# Temporary files, logs, database dumps
+# ---------------------------------------------------------------------------
 *.log
 *.dump
+*.tmp
+*.bak
+tmp/
+
+# ---------------------------------------------------------------------------
+# Editors, OS and local AI-assistant state
+# ---------------------------------------------------------------------------
+/.vscode/
+/.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+/.claude/
+/.codex/
+/.session/
+/.runs/
+
+# ---------------------------------------------------------------------------
+# Local development tooling and planning artifacts (kept on disk, not part of
+# the application; nothing in the app imports or reads these at runtime)
+# ---------------------------------------------------------------------------
+/agents/
+/catalog/
+/examples/
+/PRPs/
+/rules/
+/schemas/
+/skills/
+/templates/
+/scripts/
+/tests/template/
+/docs/handoffs/
+/docs/handoff.md
+/.github/workflows/template.yml
+/AGENTS.md
+/CLAUDE.md
+/CODEX-GUIDE.md
+/INITIAL.md
+/MASTER-PROMPT.md
+/SESSION-GUIDE.md
+/START-UNAR.md
+/project.json
