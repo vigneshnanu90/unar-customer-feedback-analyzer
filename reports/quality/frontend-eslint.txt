@@ -1,0 +1,18 @@
+
+C:\Users\vigne\SE-Off-Buildathon\unar-customer-feedback-analyzer\frontend\src\features\reviews\ReviewList.tsx
+  70:17  warning  Compilation Skipped: Use of incompatible library
+
+This API returns functions which cannot be memoized without leading to stale UI. To prevent this, by default React Compiler will skip memoizing this component/hook. However, you may see issues if values from this API are passed to other components/hooks that are memoized.
+
+C:\Users\vigne\SE-Off-Buildathon\unar-customer-feedback-analyzer\frontend\src\features\reviews\ReviewList.tsx:70:17
+  68 |   );
+  69 |
+> 70 |   const table = useReactTable({ data: page?.items ?? [], columns, getCoreRowModel: getCoreRowModel(), getRowId: (r) => r.id });
+     |                 ^^^^^^^^^^^^^ TanStack Table's `useReactTable()` API returns functions that cannot be memoized safely
+  71 |
+  72 |   if (loading && !page) {
+  73 |     return (  react-hooks/incompatible-library
+
+✖ 1 problem (0 errors, 1 warning)
+
+exit=0

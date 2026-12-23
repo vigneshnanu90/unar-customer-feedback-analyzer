@@ -1,0 +1,60 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "AI SaaS: Start or resume (review)",
+      "type": "process",
+      "command": "python",
+      "args": [
+        "scripts/session_manager.py",
+        "start"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "focus": true,
+        "panel": "dedicated"
+      }
+    },
+    {
+      "label": "AI SaaS: Start or resume (allow local edits)",
+      "type": "process",
+      "command": "python",
+      "args": [
+        "scripts/session_manager.py",
+        "start",
+        "--edit"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "focus": true,
+        "panel": "dedicated"
+      }
+    },
+    {
+      "label": "AI SaaS: Session status",
+      "type": "process",
+      "command": "python",
+      "args": [
+        "scripts/session_manager.py",
+        "status"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "focus": true,
+        "panel": "dedicated"
+      }
+    }
+  ]
+}

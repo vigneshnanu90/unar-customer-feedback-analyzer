@@ -1,0 +1,11 @@
+{
+  "gate": "performance",
+  "status": "passed",
+  "reviewer": "Claude Opus 5.5 (AI coding assistant, main session) — automated review, not a human sign-off",
+  "summary": "Run f1a8e542aa661ae6, working tree 2026-12-23 (no git revision: directory is not a repository); Windows 11, PostgreSQL 16, Python 3.12 venv, Node/Vite 8, Edge via Playwright 1.66. Bundle: initial JS vendor 189 kB + app 14 kB gzip; Recharts 130 kB gzip loads only with the dashboard. Lab (production nginx image, Edge mobile, 4x CPU, 1.6 Mbps/150 ms, cold cache): LCP 3.4–3.6 s, FCP 2.0–2.3 s, CLS 0, 278–416 KB, down from LCP 7.6–10.0 s and ~1.27 MB before gzip and code splitting. Field monitoring plan with budgets in the quality report.",
+  "artifacts": [
+    "reports/quality/lab-performance.json",
+    "reports/quality/frontend-build.txt",
+    "reports/quality/report.md"
+  ]
+}

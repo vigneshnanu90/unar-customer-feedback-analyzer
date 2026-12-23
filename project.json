@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "slug": "unar",
+  "profile": "fastapi-react-postgres",
+  "outcome": "Managers triage multilingual feedback and read a verified weekly report in five minutes.",
+  "modules": [
+    "uploads",
+    "analysis",
+    "reviews",
+    "dashboard",
+    "reports"
+  ],
+  "tenancy": "workspace",
+  "auth": "session",
+  "markets": [
+    "IN"
+  ],
+  "locales": [
+    "en",
+    "ta"
+  ],
+  "data_class": "internal",
+  "retention_days": 30,
+  "hosting": "local",
+  "billing": "none",
+  "payments": "none",
+  "ai": {
+    "workflow": "structured",
+    "provider": "openai",
+    "model": "gpt-4o-mini",
+    "region": "OpenAI default",
+    "retrieval": "none",
+    "tools": [],
+    "approval": false,
+    "max_steps": 3,
+    "max_cost_usd": 0.05
+  },
+  "design": {
+    "direction": "Calm indigo analytics dashboard with bilingual typography and urgent review triage",
+    "ui": "tailwind-shadcn",
+    "motion": "motion",
+    "scene": "none",
+    "surface": "none",
+    "fallback": "none",
+    "reduced_motion": "static"
+  },
+  "acceptance": [
+    "A1 Validate and preview multilingual CSV rows with explicit exclusions.",
+    "A2 Process 200 and 500 rows with recoverable per-row failures and no duplicate results.",
+    "A3 Filter HIGH, resolve and export Excel-safe Tamil CSV with workspace isolation.",
+    "A4 Reconcile dashboard counts with persisted rows and show unresolved failures.",
+    "A5 Verify weekly numbers and review references and generate three actions.",
+    "A6 Validate six fields, English summaries, multilingual fixtures and retry exhaustion."
+  ],
+  "mcp_servers": []
+}

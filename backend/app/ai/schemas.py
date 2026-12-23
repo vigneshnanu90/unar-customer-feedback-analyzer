@@ -1,0 +1,79 @@
+"""Structured output contracts for both chains. review_id is never part of chain 1 output."""
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+Sentiment = Literal["positive", "neutral", "negative"]
+Category = Literal["food_quality", "delivery", "price", "staff", "packaging", "app"]
+Urgency = Literal["low", "medium", "high"]
+Language = Literal["English", "Tamil", "Tanglish"]
+
+SENTIMENTS: tuple[str, ...] = ("positive", "neutral", "negative")
+CATEGORIES: tuple[str, ...] = ("food_quality", "delivery", "price", "staff", "packaging", "app")
+URGENCIES: tuple[str, ...] = ("low", "medium", "high")
+LANGUAGES: tuple[str, ...] = ("English", "Tamil", "Tanglish")
+
+
+class ReviewAnalysis(BaseModel):
+    """Chain 1 output for one review."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    sentiment: Sentiment = Field(description="Overall customer sentiment")
+    category: Category = Field(description="Main topic of the review")
+    urgency: Urgency = Field(
+        description="high for illness, wrong order, abuse, refund escalation or safety; medium for other complaints; "
+        "low otherwise"
+    )
+    language: Language = Field(description="Language of the review: English, Tamil (Tamil script) or Tanglish")
+    summary: str = Field(min_length=8, max_length=300, description="Exactly one English sentence")
+    suggested_reply: str = Field(
+        min_length=20, max_length=900,
+        description="Polite English reply for a human to review. No refund promises, no claims of completed action.",
+    )
+
+
+class ReviewInput(BaseModel):
+    """What the worker passes to chain 1. review_id stays outside the prompt and the output."""
+
+    review_id: str
+    platform: str
+    rating: int
+    review_text: str
+
+
+class Theme(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=3, max_length=90, description="Short theme name without numbers")
+    explanation: str = Field(min_length=10, max_length=400, description="One or two sentences without numbers")
+    review_ids: list[str] = Field(min_length=1, max_length=200, description="Supporting IDs copied from the input")
+
+
+class Action(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: str = Field(min_length=10, max_length=200, description="Concrete, doable next step without numbers")
+    rationale: str = Field(min_length=10, max_length=400, description="Why, grounded in the cited reviews")
+    review_ids: list[str] = Field(min_length=1, max_length=200)
+
+
+class WeeklyInsights(BaseModel):
+    """Chain 2 output. Contains no numbers: all metrics are computed by pandas."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    complaints: list[Theme] = Field(default_factory=list, max_length=6)
+    praises: list[Theme] = Field(default_factory=list, max_length=6)
+    actions: list[Action] = Field(default_factory=list, max_length=6)
+
+
+class InsightItem(BaseModel):
+    """Compact per-review input for chain 2."""
+
+    id: str
+    sentiment: str
+    category: str
+    urgency: str
+    summary: str

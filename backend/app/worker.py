@@ -1,0 +1,57 @@
+"""Resumable analysis worker: `python -m app.worker`.
+
+Safe to stop at any time (Ctrl+C or container stop): rows in flight keep a lease and are resumed by the next
+worker after the lease expires. Also purges data past the retention window once an hour.
+"""
+
+import logging
+import signal
+import threading
+import time
+
+from app import db as dbmod
+from app.config import get_settings
+from app.services.processing import process_once
+from app.services.retention import purge_expired
+
+log = logging.getLogger("unar.worker")
+PURGE_EVERY_SECONDS = 3600
+
+
+def run(stop: threading.Event) -> None:
+    settings = get_settings()
+    factory = dbmod.session_factory()
+    last_purge = 0.0
+    log.info("worker started (provider=%s, batch=%s, concurrency=%s)", settings.ai_provider, settings.ai_batch_size,
+             settings.ai_max_concurrency)
+    while not stop.is_set():
+        try:
+            if time.monotonic() - last_purge > PURGE_EVERY_SECONDS:
+                with factory() as db:
+                    result = purge_expired(db, settings.retention_days)
+                log.info("retention purge: %s", result)
+                last_purge = time.monotonic()
+            if not process_once(factory, settings):
+                stop.wait(settings.worker_poll_seconds)
+        except Exception:
+            log.exception("worker iteration failed; retrying")
+            stop.wait(max(settings.worker_poll_seconds, 2.0))
+
+
+def start_thread() -> tuple[threading.Thread, threading.Event]:
+    stop = threading.Event()
+    thread = threading.Thread(target=run, args=(stop,), daemon=True, name="unar-inline-worker")
+    thread.start()
+    return thread, stop
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    stop = threading.Event()
+    signal.signal(signal.SIGINT, lambda *_: stop.set())
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    run(stop)
+
+
+if __name__ == "__main__":
+    main()

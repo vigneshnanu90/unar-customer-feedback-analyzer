@@ -1,0 +1,9 @@
+{
+  "gate": "contracts",
+  "status": "blocked",
+  "reviewer": "Replace with responsible reviewer",
+  "summary": "Replace with revision, environment, test date and measured results.",
+  "artifacts": [
+    "reports/contracts-test-output.txt"
+  ]
+}

@@ -1,0 +1,91 @@
+"""Post-validation of model output. A violation counts as malformed output and is retried."""
+
+import re
+
+from app.ai.schemas import InsightItem, ReviewAnalysis, WeeklyInsights
+
+TAMIL = re.compile(r"[\u0B80-\u0BFF]")
+SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+(?=\S)")
+DIGIT = re.compile(r"\d")
+NUMERIC_PHRASE = re.compile(r"[^\W\d_]+\s+\d+|\d+\s+[^\W\d_]+")  # e.g. "chicken 65", "65 biryani"
+
+FORBIDDEN_REPLY = [
+    re.compile(p, re.IGNORECASE)
+    for p in (
+        r"\brefund",
+        r"money\s+back",
+        r"\bcompensat",
+        r"\bcashback\b",
+        r"\bfree\s+(meal|order|food)\b",
+        r"\bwe\s+(have|'ve)\s+(already\s+)?(fixed|resolved|refunded|credited|replaced|fired|terminated|taken\s+action)",
+        r"\b(has|have)\s+been\s+(fixed|resolved|refunded|credited|processed|replaced|terminated|fired)",
+        r"\bwe\s+(fired|terminated|suspended)\b",
+    )
+]
+
+
+class GuardrailViolation(ValueError):
+    """Model output parsed but broke a content rule."""
+
+
+def check_review_analysis(result: ReviewAnalysis) -> ReviewAnalysis:
+    summary = result.summary.strip()
+    if TAMIL.search(summary):
+        raise GuardrailViolation("summary_not_english")
+    if len(SENTENCE_SPLIT.split(summary)) != 1 or not summary.endswith((".", "!", "?")):
+        raise GuardrailViolation("summary_not_one_sentence")
+    if len(summary.split()) > 40:
+        raise GuardrailViolation("summary_too_long")
+    reply = result.suggested_reply.strip()
+    for pattern in FORBIDDEN_REPLY:
+        if pattern.search(reply):
+            raise GuardrailViolation("reply_promises_or_claims_action")
+    return result.model_copy(update={"summary": summary, "suggested_reply": reply})
+
+
+def check_insights(result: WeeklyInsights, items: list[InsightItem], require_actions: bool) -> WeeklyInsights:
+    """Reject invented IDs and invented numbers or times in prose; deduplicate supporting IDs."""
+    known = {i.id: i for i in items}
+    # Numbers the model may repeat: real review IDs and numeric phrases copied from the input (dish names such as
+    # "chicken 65"). Anything else with a digit (counts, percentages, dates, times) is an invented metric.
+    allowed_phrases = {m.group(0).lower() for i in items for m in NUMERIC_PHRASE.finditer(i.summary)}
+
+    def invents_numbers(text: str) -> bool:
+        cleaned = text
+        for rid in sorted(known, key=len, reverse=True):
+            cleaned = cleaned.replace(rid, " ")
+        cleaned = NUMERIC_PHRASE.sub(lambda m: " " if m.group(0).lower() in allowed_phrases else m.group(0), cleaned)
+        return bool(DIGIT.search(cleaned))
+
+    for theme in [*result.complaints, *result.praises]:
+        for text in (theme.title, theme.explanation):
+            if invents_numbers(text):
+                raise GuardrailViolation("numbers_in_prose")
+        unknown = [rid for rid in theme.review_ids if rid not in known]
+        if unknown:
+            raise GuardrailViolation("invented_review_ids")
+    for action in result.actions:
+        for text in (action.action, action.rationale):
+            if invents_numbers(text):
+                raise GuardrailViolation("numbers_in_prose")
+        if any(rid not in known for rid in action.review_ids):
+            raise GuardrailViolation("invented_review_ids")
+
+    def dedupe(ids: list[str], allowed: set[str] | None = None) -> list[str]:
+        seen: dict[str, None] = {}
+        for rid in ids:
+            if allowed is None or known[rid].sentiment in allowed:
+                seen.setdefault(rid, None)
+        return list(seen)
+
+    complaints = [
+        t.model_copy(update={"review_ids": dedupe(t.review_ids, {"negative", "neutral"})}) for t in result.complaints
+    ]
+    praises = [t.model_copy(update={"review_ids": dedupe(t.review_ids, {"positive"})}) for t in result.praises]
+    actions = [a.model_copy(update={"review_ids": dedupe(a.review_ids)}) for a in result.actions]
+    complaints = sorted([t for t in complaints if t.review_ids], key=lambda t: -len(t.review_ids))[:3]
+    praises = sorted([t for t in praises if t.review_ids], key=lambda t: -len(t.review_ids))[:3]
+    actions = [a for a in actions if a.review_ids][:3]
+    if require_actions and len(actions) != 3:
+        raise GuardrailViolation("actions_not_three")
+    return WeeklyInsights(complaints=complaints, praises=praises, actions=actions)

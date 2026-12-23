@@ -1,0 +1,10 @@
+
+ RUN  v5.1.2 C:/Users/vigne/SE-Off-Buildathon/unar-customer-feedback-analyzer/frontend
+
+
+ Test Files  5 passed (5)
+      Tests  15 passed (15)
+   Start at  10:19:45
+   Duration  6.95s (environment 59%, setup 15%, tests 13%, import 11%, transform 2%)
+
+exit=0

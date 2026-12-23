@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "profiles": {
+    "fastapi-react-postgres": {
+      "status": "candidate",
+      "stack": [
+        "FastAPI",
+        "SQLAlchemy + Alembic",
+        "React + TypeScript + Vite",
+        "PostgreSQL"
+      ],
+      "ui": [
+        "tailwind-shadcn",
+        "chakra"
+      ],
+      "motion": [
+        "none",
+        "css",
+        "motion",
+        "gsap",
+        "rive",
+        "remotion"
+      ],
+      "scene": [
+        "none",
+        "react-three-fiber",
+        "spline"
+      ]
+    },
+    "fastapi-api-postgres": {
+      "status": "candidate",
+      "stack": [
+        "FastAPI",
+        "SQLAlchemy + Alembic",
+        "PostgreSQL"
+      ],
+      "ui": [
+        "none"
+      ],
+      "motion": [
+        "none"
+      ],
+      "scene": [
+        "none"
+      ]
+    },
+    "nextjs-postgres": {
+      "status": "planned"
+    },
+    "vue-django": {
+      "status": "planned"
+    }
+  },
+  "options": {
+    "tenancy": [
+      "workspace",
+      "personal"
+    ],
+    "auth": [
+      "oidc",
+      "session",
+      "service"
+    ],
+    "workflow": [
+      "none",
+      "structured",
+      "grounded",
+      "actions",
+      "multimodal",
+      "multi-agent"
+    ],
+    "provider": [
+      "none",
+      "openai",
+      "anthropic",
+      "google",
+      "self-hosted",
+      "custom"
+    ],
+    "retrieval": [
+      "none",
+      "postgres",
+      "postgres-hybrid"
+    ],
+    "billing": [
+      "none",
+      "metered",
+      "subscription",
+      "credits"
+    ],
+    "payments": [
+      "none",
+      "stripe",
+      "paddle",
+      "dodo",
+      "custom"
+    ],
+    "hosting": [
+      "local",
+      "managed",
+      "self-hosted"
+    ]
+  }
+}

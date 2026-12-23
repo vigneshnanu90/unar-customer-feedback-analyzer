@@ -1,0 +1,10 @@
+{
+  "gate": "creative-fallback",
+  "status": "passed",
+  "reviewer": "Claude Opus 5.5 (AI coding assistant, main session) — automated review, not a human sign-off",
+  "summary": "Run f1a8e542aa661ae6, working tree 2026-12-23 (no git revision: directory is not a repository); Windows 11, PostgreSQL 16, Python 3.12 venv, Node/Vite 8, Edge via Playwright 1.66. Reduced motion with all web fonts blocked: dashboard and drawer render, 0 running animations, 0 page errors; motion helpers return zero-duration transitions under reduced motion (unit tests); no WebGL/GPU features; throttled-CPU lab run completes.",
+  "artifacts": [
+    "reports/quality/lab-performance.json",
+    "reports/quality/frontend-vitest.txt"
+  ]
+}

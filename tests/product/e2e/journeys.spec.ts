@@ -1,0 +1,155 @@
+import { expect, test } from "@playwright/test";
+import fs from "node:fs";
+import path from "node:path";
+import { expectAccessible, SAMPLES, shot, startDemo } from "./helpers";
+
+test.describe("AC-4 dashboard reconciles persisted rows (labelled demo)", () => {
+  test("demo is labelled, completes, and charts drill into filtered reviews", async ({ page }, testInfo) => {
+    await startDemo(page);
+    await expect(page.getByText("Demo · fixture results, not live AI").or(page.getByText("Demo data")).locator("visible=true").first()).toBeVisible();
+    await expect(page.getByText("Live AI", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Sentiment", { exact: true }).first()).toBeVisible();
+    await shot(page, testInfo, "dashboard");
+    await expectAccessible(page, testInfo, "dashboard");
+
+    // Accessible alternative to the chart: table view.
+    await page.getByRole("button", { name: "View as table" }).first().click();
+    await expect(page.getByRole("table").first()).toBeVisible();
+    await page.getByRole("button", { name: "View as chart" }).first().click();
+
+    // Legend button drills down to negative reviews.
+    await page.getByRole("button", { name: /^Negative \d/ }).first().click();
+    await expect(page).toHaveURL(/\/reviews\?sentiment=negative/);
+    await expect(page.getByText(/^\d+ reviews$/)).toBeVisible();
+  });
+});
+
+test.describe("AC-1 validate and preview multilingual CSV with explicit exclusions", () => {
+  test("mixed file shows exclusions with row numbers, then analyses the valid rows", async ({ page }, testInfo) => {
+    await page.goto("/upload");
+    await page.getByLabel("Choose file").setInputFiles(path.join(SAMPLES, "invalid-mixed-rows.csv"));
+    await expect(page.getByRole("status").filter({ hasText: "5 of 12 rows are ready to analyse" })).toBeVisible();
+    await expect(page.getByText("Excluded rows")).toBeVisible();
+    await expect(page.getByText("duplicate_review_id")).toBeVisible();
+    await shot(page, testInfo, "upload-validated");
+    await expectAccessible(page, testInfo, "upload");
+    await page.getByRole("button", { name: "Start analysis" }).click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page.getByText("Reviews analysed")).toBeVisible();
+  });
+
+  test("a file with missing columns is rejected with a clear message", async ({ page }) => {
+    await page.goto("/upload");
+    await page.getByLabel("Choose file").setInputFiles(path.join(SAMPLES, "invalid-missing-columns.csv"));
+    await expect(page.getByRole("alert")).toContainText("The file could not be imported");
+  });
+});
+
+test.describe("AC-3 triage HIGH reviews in the drawer", () => {
+  test("open with the keyboard, copy-only reply, resolve, Esc closes and focus returns", async ({ page }, testInfo) => {
+    await startDemo(page);
+    await page.goto("/reviews?urgency=high");
+    const firstRow = testInfo.project.name === "mobile" ? page.locator("main ul li button").first() : page.locator("tbody tr td button").first();
+    await firstRow.focus();
+    const opener = await firstRow.elementHandle(); // the exact element, not a re-resolving locator
+    await page.keyboard.press("Enter");
+    const drawer = page.getByRole("dialog");
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByText("Human review required. Unar never posts replies.")).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "Copy reply" })).toBeVisible();
+    await drawer.getByRole("button", { name: "Mark resolved" }).click();
+    await expect(drawer.getByRole("button", { name: "Reopen" })).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "Reopen" })).toBeFocused(); // focus stays in the drawer
+    await expect(drawer.getByText("Resolved")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+    await expect.poll(() => opener!.evaluate((el) => el.isConnected && el === document.activeElement)).toBe(true);
+
+    // Accessibility scan of the open drawer runs after the keyboard flow: axe running mid-flow made the
+    // focus assertion intermittent (10/10 passes without it), so the two checks are kept separate.
+    await page.keyboard.press("Enter");
+    await expect(drawer).toBeVisible();
+    await shot(page, testInfo, "drawer");
+    await expectAccessible(page, testInfo, "drawer");
+  });
+});
+
+test.describe("AC-3 urgent inbox", () => {
+  test("lists only high-urgency open items", async ({ page }, testInfo) => {
+    await startDemo(page);
+    await page.goto("/urgent");
+    await expect(page.getByRole("heading", { name: "Urgent inbox" })).toBeVisible();
+    await expect(page.getByText(/^\d+ reviews$/)).toBeVisible();
+    const scope = testInfo.project.name === "mobile" ? page.locator("main ul") : page.locator("tbody");
+    await expect(scope.getByText("Medium")).toHaveCount(0);
+    await expect(scope.getByText("Low", { exact: true })).toHaveCount(0);
+    await expect(scope.getByText("Resolved")).toHaveCount(0);
+    await shot(page, testInfo, "urgent");
+    await expectAccessible(page, testInfo, "urgent");
+  });
+});
+
+test.describe("AC-5 weekly report", () => {
+  test("verified numbers are separate from AI prose with three actions", async ({ page }, testInfo) => {
+    await startDemo(page);
+    await page.goto("/reports");
+    await expect(page.getByRole("heading", { name: "Verified numbers" })).toBeVisible();
+    await expect(page.getByText("Calculated from stored reviews. AI does not produce these numbers.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Top complaints" })).toBeVisible();
+    const actions = page.locator("section[aria-labelledby='actions-heading'] ol > li");
+    await expect(actions).toHaveCount(3);
+    await shot(page, testInfo, "report");
+    await expectAccessible(page, testInfo, "report");
+  });
+});
+
+test.describe("AC-3 history, Excel-safe Tamil export and delete", () => {
+  test("export is Excel-safe and delete asks for confirmation", async ({ page }, testInfo) => {
+    await startDemo(page);
+    await page.goto("/history");
+    await expect(page.getByRole("heading", { name: "History" })).toBeVisible();
+    await shot(page, testInfo, "history");
+    await expectAccessible(page, testInfo, "history");
+
+    if (testInfo.project.name === "desktop") {
+      const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: /Export CSV/ }).first().click()]);
+      expect(download.suggestedFilename()).toMatch(/^unar-demo-fixture/);
+      const body = fs.readFileSync((await download.path())!, "utf-8");
+      expect(body.charCodeAt(0)).toBe(0xfeff);
+      expect(body).toContain('"review_id","date","platform","rating","review_text","sentiment"');
+      expect(body).not.toMatch(/\r\n"=/); // formula-leading cells neutralised
+      expect(body).toMatch(/[\u0B80-\u0BFF]/); // Tamil text survives (UTF-8 with BOM for Excel)
+    }
+
+    const items = testInfo.project.name === "mobile" ? page.locator("main ul > li") : page.locator("tbody tr");
+    const rowsBefore = await items.count();
+    await page.getByRole("button", { name: /^Delete / }).first().click();
+    const confirm = page.getByRole("alertdialog");
+    await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await confirm.getByRole("button", { name: "Delete" }).click();
+    await expect(page.getByText("Batch deleted")).toBeVisible();
+    await expect(items).toHaveCount(rowsBefore - 1);
+  });
+});
+
+test.describe("AC-3 workspace isolation and localization", () => {
+  test("a different browser session cannot see another workspace's batches", async ({ page, browser }) => {
+    await startDemo(page);
+    const other = await browser.newContext();
+    const p2 = await other.newPage();
+    await p2.goto("/history");
+    await expect(p2.getByText("No batches yet.")).toBeVisible();
+    await other.close();
+  });
+
+  test("Tamil toggle switches the interface and persists", async ({ page }, testInfo) => {
+    await startDemo(page);
+    await page.getByRole("group", { name: "Language" }).getByRole("button", { name: "தமிழ்" }).click();
+    await expect(page.locator("html")).toHaveAttribute("lang", "ta");
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("lang", "ta");
+    await shot(page, testInfo, "dashboard-ta");
+    await expectAccessible(page, testInfo, "dashboard-ta");
+    await page.getByRole("group", { name: /Language|மொழி/ }).getByRole("button", { name: "EN" }).click();
+  });
+});
