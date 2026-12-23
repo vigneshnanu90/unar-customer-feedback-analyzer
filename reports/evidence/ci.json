@@ -1,10 +1,11 @@
 {
   "gate": "ci",
-  "status": "blocked",
+  "status": "passed",
   "reviewer": "Claude Opus 5.5 (AI coding assistant, main session) — automated review, not a human sign-off",
-  "summary": "Run f1a8e542aa661ae6, working tree 2026-12-23 (no git revision: directory is not a repository); Windows 11, PostgreSQL 16, Python 3.12 venv, Node/Vite 8, Edge via Playwright 1.66. Local equivalents all pass from lockfiles (ruff, mypy, pytest 78 with 93% coverage, tsc, ESLint, vitest 15, vite build, docker compose build, readiness probes). The GitHub workflow .github/workflows/product.yml has never run remotely because pushing is not authorized.",
+  "summary": "Run f1a8e542aa661ae6, git commit 91cb70bad7e21a5abd63bab94859384deb9c589c on main. GitHub Actions (ubuntu-latest, clean runners from lockfiles): workflow 'product' run 51251743250 succeeded — backend job against a PostgreSQL service (ruff, mypy, alembic upgrade head and downgrade base, pytest with coverage >= 80%), frontend job (npm ci, typecheck, lint, vitest, vite build), compose config validation; workflow 'Template checks' run 51251743183 succeeded on Ubuntu and Windows with Python 3.11-3.13. Local equivalents also pass (pytest 86, 94% coverage). Playwright E2E and docker image builds are not part of the hosted workflow and remain local-only evidence.",
   "artifacts": [
     ".github/workflows/product.yml",
+    "reports/quality/ci-github-actions.txt",
     "reports/quality/backend-pytest-postgres.txt",
     "reports/quality/frontend-build.txt"
   ]

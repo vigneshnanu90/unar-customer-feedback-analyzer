@@ -18,7 +18,6 @@
   "pending": [],
   "gates_without_current_pass": [
     "privacy",
-    "ci",
     "market",
     "ai-evaluation",
     "cost",

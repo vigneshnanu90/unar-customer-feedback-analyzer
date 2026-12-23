@@ -1,0 +1,29 @@
+GitHub Actions CI evidence (recorded 2026-12-23)
+Commit: 91cb70bad7e21a5abd63bab94859384deb9c589c (branch main, private repo)
+
+Workflow 'product': success
+https://github.com/vigneshnanu90/unar-customer-feedback-analyzer/actions/runs/51251743250
+  job compose: success
+    ✓ docker compose -f infra/docker-compose.yml config --quiet
+  job backend: success
+    ✓ python -m pip install -r requirements.lock -r requirements-dev.txt
+    ✓ python -m ruff check app tests scripts alembic
+    ✓ python -m mypy app --ignore-missing-imports
+    ✓ python -m alembic upgrade head
+    ✓ python -m alembic downgrade base
+    ✓ python -m pytest tests -q --cov=app --cov-report=term --cov-fail-under=80
+  job frontend: success
+    ✓ npm ci
+    ✓ npm run typecheck
+    ✓ npm run lint
+    ✓ npm test
+    ✓ npm run build
+
+Workflow 'Template checks': success
+https://github.com/vigneshnanu90/unar-customer-feedback-analyzer/actions/runs/51251743183
+  job template (ubuntu-latest, 3.12): success
+  job template (windows-latest, 3.11): success
+  job template (ubuntu-latest, 3.11): success
+  job template (ubuntu-latest, 3.13): success
+  job template (windows-latest, 3.12): success
+  job template (windows-latest, 3.13): success
