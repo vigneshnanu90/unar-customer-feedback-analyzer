@@ -8,7 +8,9 @@ RUN python -m venv /opt/venv && /opt/venv/bin/pip install --no-cache-dir -r requ
 FROM python:3.12-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/opt/venv/bin:$PATH" \
     UNAR_SAMPLES_DIR=/app/samples
-RUN useradd --create-home --uid 10001 unar
+# /data/mail: where capture-mode email is written (a volume in Compose). Owned by the runtime user so a fresh named
+# volume inherits a directory the non-root process can write.
+RUN useradd --create-home --uid 10001 unar && mkdir -p /data/mail && chown unar:unar /data/mail
 COPY --from=build /opt/venv /opt/venv
 WORKDIR /app/backend
 COPY backend/app ./app
