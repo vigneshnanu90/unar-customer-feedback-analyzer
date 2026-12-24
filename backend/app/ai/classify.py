@@ -33,8 +33,7 @@ def guard_review(result: ReviewAnalysis, review_text: str | None = None) -> Revi
     """
     language = language_from_script(result.language, review_text)
     if language != result.language:
-        log.info("language label corrected from the review's script")
-        result = result.model_copy(update={"language": language})
+        result = result.corrected("language", language)
     try:
         return check_review_analysis(result, review_text)
     except GuardrailViolation as exc:
@@ -72,7 +71,7 @@ def escalate_urgency(outcome: Outcome[ReviewAnalysis], review_text: str) -> Outc
     """Safety net: deterministic multilingual HIGH signals (illness, food safety, wrong order, abuse, refund or legal
     escalation) raise urgency to high. The model may raise urgency but never lower it below these rules."""
     if outcome.value is not None and outcome.value.urgency != "high" and urgent_signal(review_text):
-        outcome.value = outcome.value.model_copy(update={"urgency": "high"})
+        outcome.value = outcome.value.corrected("urgency", "high")
     return outcome
 
 
@@ -89,13 +88,32 @@ def _classifier(provider: Provider, settings: Settings) -> Callable[[ReviewInput
 
     def one(item: ReviewInput) -> Outcome[ReviewAnalysis]:
         inputs = prompt_inputs(item)
+        rejected: list[str] = []
+
+        def attempt() -> ReviewAnalysis:
+            try:
+                return chain.invoke(inputs)
+            except GuardrailViolation as exc:
+                rejected.append(str(exc))
+                raise
+
         outcome = run_bounded(
-            lambda: chain.invoke(inputs),
+            attempt,
             timeout=settings.ai_timeout_seconds,
             retries=settings.ai_max_retries,
             backoff=settings.ai_backoff_seconds,
         )
-        return keep_quoted_aspects(escalate_urgency(outcome, item.review_text), item.review_text)
+        outcome = keep_quoted_aspects(escalate_urgency(outcome, item.review_text), item.review_text)
+        outcome.rejections = list(rejected)
+        if rejected:
+            log.info("review %s: guardrail rejected %d attempt(s): %s", item.review_id, len(rejected),
+                     ", ".join(rejected))
+        if outcome.value is not None and outcome.value.corrections:
+            # Field names and labels only, never review text: lets an evaluation separate the model's own answer.
+            log.info("review %s: deterministic corrections %s", item.review_id,
+                     ", ".join(f"{k} {v}->{getattr(outcome.value, k)}" for k, v in sorted(
+                         outcome.value.corrections.items())))
+        return outcome
 
     return one
 
