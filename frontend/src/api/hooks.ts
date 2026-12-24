@@ -258,7 +258,7 @@ export function useStartDemo() {
   });
 }
 
-export function useSetReviewStatus(analysisId: string | undefined) {
+export function useSetReviewStatus() {
   const qc = useQueryClient();
   return useMutation<Review, Error, { reviewId: string; status: "open" | "resolved" }>({
     mutationFn: async ({ reviewId, status }) =>
@@ -270,7 +270,19 @@ export function useSetReviewStatus(analysisId: string | undefined) {
       ),
     onSuccess: (review) => {
       qc.setQueryData(keys.review(review.id), review);
-      void qc.invalidateQueries({ queryKey: ["analysis", analysisId ?? review.analysis_id] });
+      // A pooled row may belong to a different batch from the one in the header.
+      const batch = keys.analysis(review.analysis_id);
+      const updatePage = (page: ReviewPage | undefined) => {
+        if (!page?.items.some((row) => row.id === review.id)) return page;
+        return { ...page, items: page.items.map((row) => row.id === review.id ? { ...row, status: review.status } : row) };
+      };
+      qc.setQueriesData<ReviewPage>({ queryKey: [...batch, "reviews"] }, updatePage);
+      qc.setQueriesData<ReviewPage>({ queryKey: ["feedback"] }, updatePage);
+      // Reconcile status filters, pagination and aggregate counts with the server.
+      void qc.invalidateQueries({ queryKey: batch });
+      void qc.invalidateQueries({ queryKey: ["feedback"] });
+      void qc.invalidateQueries({ queryKey: ["compare"] });
+      void qc.invalidateQueries({ queryKey: ["schedule", "preview"] });
     },
   });
 }
