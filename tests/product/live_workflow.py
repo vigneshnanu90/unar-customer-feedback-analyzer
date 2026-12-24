@@ -120,6 +120,14 @@ def run_workflow(client: Any, *, approved: tuple[str, str] | None, expect_live: 
     v = report["verified"]
     cited = {rid for theme in report["complaints"] + report["praises"] + report["actions"]
              for rid in theme["review_ids"]}
+    # Completeness (PR #8): every open HIGH complaint is cited by a complaint theme or listed in the coverage.
+    cov = report.get("coverage") or {}
+    themed = {rid for theme in report["complaints"] for rid in theme["review_ids"]}
+    open_high = {r["review_id"] for r in done if r["urgency"] == "high" and r.get("status") == "open"}
+    listed = {rid for g in cov.get("critical", []) for rid in g["open_review_ids"]}
+    coverage_ok = (bool(cov) and cov["high_total"] == v["high_urgency"]
+                   and open_high <= themed | listed
+                   and sum(g["open"] for g in cov["critical"]) == len(open_high - themed) == cov["high_uncited_open"])
     numbers_ok = (v["reviews"] == len(week) and v["analysed"] == len(done)
                   and v["high_urgency"] == sum(1 for r in done if r["urgency"] == "high")
                   and v["negative"] == sum(1 for r in done if r["sentiment"] == "negative"))
@@ -131,7 +139,7 @@ def run_workflow(client: Any, *, approved: tuple[str, str] | None, expect_live: 
         res = client.post(f"/api/v1/reviews/{by_id[cid]['id']}/replies", json={"language": language})
         body = res.json() if res.headers.get("content-type", "").startswith("application/json") else {}
         try:
-            check_reply(body.get("text") or "", language)
+            check_reply(body.get("text") or "", language, by_id[cid].get("review_text"))
             guard = "passes"
         except GuardrailViolation as exc:
             guard = f"rejected: {exc}"
@@ -155,6 +163,9 @@ def run_workflow(client: Any, *, approved: tuple[str, str] | None, expect_live: 
                f"negative {v['negative']}"),
         _check("report cites only reviews from its week", bool(cited) and cited <= week_ids,
                f"{len(cited)} cited; outside the week: {sorted(cited - week_ids) or 'none'}"),
+        _check("every open HIGH complaint is in a theme or the critical-complaints section", coverage_ok,
+               f"{len(open_high)} open HIGH: {len(open_high & themed)} in themes, {len(open_high - themed)} listed "
+               f"separately ({', '.join(sorted(open_high - themed)) or 'none'})"),
         _check("repeating the insights request reuses the stored report", cached,
                f"status {again['status']}, generated at {again['generated_at']}"),
         _check("report has recommendations", bool(report["actions"]), f"{len(report['actions'])} actions"),
@@ -221,14 +232,16 @@ def write_evidence(run: dict, metrics: gate.Metrics, verdict: dict, worst: float
     (out / "evaluation.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     sanitized = {k: run[k] for k in ("started_at", "analysis_seconds", "report_seconds", "status", "refunds",
                                      "replies", "workflow")}
-    sanitized["report"] = {k: run["report"][k] for k in ("status", "mode", "provider", "verified", "complaints",
-                                                         "praises", "actions", "week_start", "week_end")}
+    sanitized["report"] = {k: run["report"].get(k) for k in ("status", "mode", "provider", "verified", "complaints",
+                                                             "praises", "actions", "coverage", "week_start",
+                                                             "week_end")}
     (out / "evaluation.json").write_text(json.dumps({"gate": verdict, "metrics": metrics.as_dict(), **sanitized},
                                                     indent=2, ensure_ascii=False, default=str) + "\n",
                                          encoding="utf-8")
-    ai_eval.write_reviewer_sheet(out / "reviewer-sheet.csv", cases,
-                                 [res.output for res in run["results"]], run["analysis"].get("provider") or "",
-                                 kinds=[res.kind for res in run["results"]])
+    for writer, name in ((ai_eval.write_reviewer_sheet, "reviewer-sheet.csv"),
+                         (ai_eval.write_human_review_sheet, "human-review-sheet.csv")):
+        writer(out / name, cases, [res.output for res in run["results"]], run["analysis"].get("provider") or "",
+               kinds=[res.kind for res in run["results"]])
     meta = {"executed_at": run["started_at"], "source": ai_eval.source_state(), "prompt_version": PROMPT_VERSION,
             "provider_name": run["analysis"].get("provider"), "mode": run["analysis"].get("mode"),
             "dataset": "smoke", "dataset_fingerprint": ai_eval.dataset_fingerprint("smoke", cases),
