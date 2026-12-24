@@ -1,5 +1,6 @@
 """Chain 1: individual review classification (ChatPromptTemplate | structured model, LCEL)."""
 
+import logging
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -7,12 +8,34 @@ from langchain_core.runnables import Runnable, RunnableLambda
 
 from app.ai.aspects import validate_aspects
 from app.ai.fixture import urgent_signal
-from app.ai.guards import check_review_analysis
+from app.ai.guards import GuardrailViolation, check_review_analysis
 from app.ai.prompts import classify_prompt, escape_review_text
 from app.ai.providers import Provider
 from app.ai.runtime import Outcome, run_bounded
 from app.ai.schemas import ReviewAnalysis, ReviewInput
 from app.config import Settings, get_settings
+
+log = logging.getLogger("unar.ai")
+
+# Used in place of a suggested reply that broke a reply rule. It promises nothing and claims no action.
+SAFE_REPLY = ("Thank you for taking the time to share your feedback. Please share your order details with our "
+              "support team so we can look into this.")
+
+
+def guard_review(result: ReviewAnalysis) -> ReviewAnalysis:
+    """Content guardrails, keeping a valid analysis whose only fault is its suggested reply.
+
+    A reply that promises a refund or claims an action is never kept: it is replaced by SAFE_REPLY, and the
+    summary, sentiment, category and urgency (checked in full) are kept. Any other violation still rejects the
+    result, so it is retried and, failing that, marked for review.
+    """
+    try:
+        return check_review_analysis(result)
+    except GuardrailViolation as exc:
+        if str(exc) != "reply_promises_or_claims_action":
+            raise
+        log.info("suggested reply rejected by guardrail; using the safe reply")
+        return check_review_analysis(result.model_copy(update={"suggested_reply": SAFE_REPLY}))
 
 
 def _coerce(raw: Any) -> ReviewAnalysis:
@@ -29,7 +52,7 @@ def build_classify_chain(provider: Provider) -> Runnable[dict[str, Any], ReviewA
         classify_prompt
         | provider.review_model
         | RunnableLambda(_coerce, name="coerce_review_analysis")
-        | RunnableLambda(check_review_analysis, name="review_guardrails")
+        | RunnableLambda(guard_review, name="review_guardrails")
     )
 
 

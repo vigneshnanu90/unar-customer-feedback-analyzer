@@ -4,8 +4,11 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.ai.providers import LiveAIDisabled, Provider, fixture_provider, get_provider
+from app.ai.classify import classify_prompt, prompt_inputs
+from app.ai.providers import LiveAIDisabled, Provider, fixture_provider, get_provider, worst_case_cost_usd
+from app.ai.schemas import ReviewAnalysis, ReviewInput
 from app.auth import Principal
+from app.config import get_settings
 from app.errors import ApiError, not_found
 from app.models import Analysis, ReviewResult, Upload, UploadRow
 from app.schemas import AnalysisOut, AnalysisStatusOut
@@ -23,6 +26,21 @@ def provider_for_new_job(is_demo: bool) -> Provider:
     except LiveAIDisabled as exc:
         raise ApiError(503, "live_ai_disabled", "Live AI analysis is disabled until the owner approves it.",
                        [{"row": None, "field": None, "code": "live_ai_disabled", "message": str(exc)}]) from exc
+
+
+def check_run_cost(texts: list[tuple[str, int, str]]) -> None:
+    """Refuse a live run before any request when every review, with all its allowed attempts, could cost more than
+    UNAR_AI_MAX_RUN_COST_USD. `texts` are (platform, rating, review text)."""
+    settings = get_settings()
+    attempts = settings.ai_max_retries + 1
+    worst = attempts * sum(
+        worst_case_cost_usd(classify_prompt.invoke(prompt_inputs(ReviewInput(
+            review_id="x", platform=p, rating=r, review_text=t))).to_string(), ReviewAnalysis, settings)
+        for p, r, t in texts)
+    if worst > settings.ai_max_run_cost_usd:
+        raise ApiError(422, "cost_ceiling",
+                       f"This live analysis could cost up to ${worst:.2f}, above the run ceiling "
+                       f"UNAR_AI_MAX_RUN_COST_USD (${settings.ai_max_run_cost_usd:.2f}). Nothing was sent.")
 
 
 def get_analysis(db: Session, principal: Principal, analysis_id: str) -> Analysis:
@@ -95,6 +113,8 @@ def create_analysis(
     rows = db.scalars(select(UploadRow).where(
         UploadRow.upload_id == upload.id, UploadRow.workspace_id == principal.workspace_id
     ).order_by(UploadRow.row_number)).all()
+    if provider.mode == "live":
+        check_run_cost([(r.platform, r.rating, r.review_text) for r in rows])
     analysis = Analysis(
         workspace_id=principal.workspace_id, upload_id=upload.id, idempotency_key=idempotency_key,
         status="queued", mode=provider.mode, provider=provider.name, is_demo=upload.is_demo, total=len(rows),
@@ -128,6 +148,15 @@ def retry_failed(db: Session, principal: Principal, analysis_id: str) -> Analysi
     db.refresh(analysis, with_for_update=True)
     if analysis.status in ACTIVE:
         raise ApiError(409, "conflict", "The analysis is still running.")
+    if analysis.mode == "live":
+        failed = db.execute(select(ReviewResult.platform, ReviewResult.rating, ReviewResult.review_text).where(
+            ReviewResult.analysis_id == analysis.id, ReviewResult.workspace_id == principal.workspace_id,
+            ReviewResult.state == "failed")).all()
+        try:
+            check_run_cost([(p, r, t) for p, r, t in failed])
+        except ApiError:
+            db.rollback()
+            raise
     reset = db.execute(
         update(ReviewResult)
         .where(ReviewResult.analysis_id == analysis.id, ReviewResult.workspace_id == principal.workspace_id,

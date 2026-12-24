@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     ai_max_cost_usd: float = Field(default=0.05, alias="UNAR_AI_MAX_COST_USD")
     # Ceiling for one whole weekly-insights job: every chunk, each with all its allowed attempts (worst case).
     ai_max_report_cost_usd: float = Field(default=0.25, alias="UNAR_AI_MAX_REPORT_COST_USD")
+    # Ceiling for one whole live run: an analysis of an upload (every review, each with all its allowed attempts,
+    # checked before the job is created) and the live evaluation (every request it reserves, retries included).
+    ai_max_run_cost_usd: float = Field(default=1.0, alias="UNAR_AI_MAX_RUN_COST_USD")
     lease_seconds: int = Field(default=120, alias="UNAR_LEASE_SECONDS")
 
     # Email. Disabled by default: nothing is ever sent until an operator chooses a provider. `capture` writes each

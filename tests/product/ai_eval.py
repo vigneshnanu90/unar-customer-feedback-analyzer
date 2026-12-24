@@ -8,6 +8,11 @@ Datasets
   label policy alone and frozen (sha256 recorded in docs/ai-evaluation.md) before the PR5 classifier changes. It is
   reported separately and never used for tuning.
 - Legacy regression set: the 40 inline cases below (kept unchanged so results stay comparable over time).
+- Targeted correctness set: tests/product/eval/unar-correctness-v1.jsonl, 25 independent cases (English, Tamil,
+  Tanglish) for negation, refund status, allergy instructions, foreign objects in context and mixed reviews. Written
+  from the label policy for PR6 with new wording (not the issue's examples) and reported separately.
+- Live smoke set: tests/product/eval/unar-live-smoke-v1.jsonl, 30 synthetic reviews (10 per language) with labels
+  written before any live run; samples/unar-live-smoke-30.csv holds the same reviews for upload.
 
 What is measured, kept separate on purpose
  1 structured output validity        6 English summary format (automated checks, not translation quality)
@@ -23,8 +28,10 @@ net), i.e. exactly what the worker stores. The fixture provider is a keyword bas
 Usage (repo root):
   backend\\.venv\\Scripts\\python tests\\product\\ai_eval.py                 # fixture, offline, free
   ... ai_eval.py --write-baseline                                           # accept current fixture results
-  ... ai_eval.py --live --dry-run  # live PLAN only: configuration problems, calls, worst-case cost; no network
-  ... ai_eval.py --live [--yes]   # PAID, only after the owner approves credentials, model and spend
+  ... ai_eval.py --dataset targeted                                         # one dataset, offline
+  ... ai_eval.py --live --dry-run --dataset smoke  # live PLAN only: configuration, calls, tokens, worst-case cost
+  ... ai_eval.py --live --dataset smoke [--yes]    # PAID, only after the owner approves credentials, model, spend
+Datasets: smoke | targeted | challenge | benchmark | legacy | all. A live run must name one; offline defaults to all.
 Exit code 1 when a hard gate fails or a fixture metric regresses below tests/product/eval/fixture-baseline.json.
 Aspirational quality targets are reported, never gating (the fixture is not expected to meet them).
 """
@@ -45,14 +52,32 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 from app.ai.classify import classify_batch, prompt_inputs  # noqa: E402
 from app.ai.guards import GuardrailViolation, check_review_analysis  # noqa: E402
-from app.ai.prompts import PROMPT_VERSION, classify_prompt  # noqa: E402
-from app.ai.providers import fixture_provider, get_provider, live_gate_problems, worst_case_cost_usd  # noqa: E402
-from app.ai.schemas import ReviewAnalysis, ReviewInput  # noqa: E402
+from app.ai.insights import CHUNK_SIZE, render_items  # noqa: E402
+from app.ai.prompts import (  # noqa: E402
+    LANGUAGE_INSTRUCTIONS,
+    PROMPT_VERSION,
+    classify_prompt,
+    escape_review_text,
+    insights_prompt,
+    reply_prompt,
+)
+from app.ai.providers import (  # noqa: E402
+    CostBudget,
+    fixture_provider,
+    get_provider,
+    live_gate_problems,
+    worst_case_cost_usd,
+    worst_case_input_tokens,
+)
+from app.ai.schemas import InsightItem, ReplyDraftOutput, ReviewAnalysis, ReviewInput, WeeklyInsights  # noqa: E402
 from app.config import Settings, get_settings  # noqa: E402
 
 EVAL_DIR = ROOT / "tests" / "product" / "eval"
 DATASET = EVAL_DIR / "unar-multilingual-v1.jsonl"
 CHALLENGE = EVAL_DIR / "unar-challenge-v1.jsonl"
+TARGETED = EVAL_DIR / "unar-correctness-v1.jsonl"
+SMOKE = EVAL_DIR / "unar-live-smoke-v1.jsonl"
+DATASET_NAMES = ("smoke", "targeted", "challenge", "benchmark", "legacy", "all")
 BASELINE = EVAL_DIR / "fixture-baseline.json"
 OUT_DIR = ROOT / "reports" / "quality"  # git-ignored
 
@@ -191,6 +216,27 @@ def legacy_cases() -> list[Case]:
             for cid, loc, text, rating, sent, cat, urg in GOLDEN]
 
 
+def selected_dataset(argv: list[str]) -> str | None:
+    """The --dataset value (`--dataset smoke` or `--dataset=smoke`), None when absent; invalid names stop the run."""
+    for i, arg in enumerate(argv):
+        if arg == "--dataset" or arg.startswith("--dataset="):
+            name = arg.split("=", 1)[1] if "=" in arg else (argv[i + 1] if i + 1 < len(argv) else "")
+            if name not in DATASET_NAMES:
+                raise SystemExit(f"--dataset must be one of {', '.join(DATASET_NAMES)} (got {name!r})")
+            return name
+    return None
+
+
+def cases_for(name: str) -> list[Case]:
+    """The cases of one dataset, in a fixed order; `all` is every set exactly once."""
+    sets = {"smoke": lambda: load_dataset(SMOKE), "targeted": lambda: load_dataset(TARGETED),
+            "challenge": lambda: load_dataset(CHALLENGE), "benchmark": lambda: load_dataset(),
+            "legacy": legacy_cases}
+    if name == "all":
+        return [c for key in ("benchmark", "challenge", "legacy", "targeted", "smoke") for c in sets[key]()]
+    return sets[name]()
+
+
 # --- metrics ---------------------------------------------------------------------------------------------------
 
 def macro_f1(pairs: list[tuple[str, str]], labels: list[str]) -> float:
@@ -300,23 +346,88 @@ def score(cases: list[Case], outputs: list[ReviewAnalysis | None], errors: list[
 
 # --- running ---------------------------------------------------------------------------------------------------
 
-def run_pipeline(cases: list[Case], live: bool) -> tuple[list[ReviewAnalysis | None], list[str | None], str, float]:
+def items_for(cases: list[Case]) -> list[ReviewInput]:
+    return [ReviewInput(review_id=c.case_id, platform="Google", rating=c.rating, review_text=c.text) for c in cases]
+
+
+def live_plan(cases: list[Case], dataset: str, settings: Settings) -> dict:
+    """Everything a paid run would do up to the first request, computed from the real prompts. Creates no
+    provider client and sends nothing. `ready` is False whenever a gate, the pricing or a ceiling would refuse."""
+    attempts = settings.ai_max_retries + 1
+    prompts = [classify_prompt.invoke(prompt_inputs(i)).to_string() for i in items_for(cases)]
+    per_call = [worst_case_cost_usd(p, ReviewAnalysis, settings) for p in prompts]
+    input_tokens = sum(worst_case_input_tokens(p, ReviewAnalysis) for p in prompts)
+    problems = live_gate_problems(settings)
+    priced = settings.ai_input_usd_per_mtok > 0 and settings.ai_output_usd_per_mtok > 0
+    worst = sum(per_call) * attempts
+    over_call = sum(1 for c in per_call if c * attempts > settings.ai_max_cost_usd)
+    blockers = list(problems)
+    if not priced and not any("USD_PER_MTOK" in p for p in problems):
+        blockers.append("model prices unknown: the worst-case cost cannot be bounded")
+    if over_call:
+        blockers.append(f"{over_call} reviews exceed UNAR_AI_MAX_COST_USD")
+    if worst > settings.ai_max_run_cost_usd:
+        blockers.append(f"worst case ${worst:.4f} exceeds UNAR_AI_MAX_RUN_COST_USD ${settings.ai_max_run_cost_usd:.4f}")
+    model = {"openai": settings.openai_model, "gemini": settings.gemini_model}.get(settings.ai_provider, "")
+    missing = sorted({m for p in problems for m in re.findall(r"\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b", p)})
+    return {
+        "provider": settings.ai_provider, "model": model, "dataset": dataset, "reviews": len(cases),
+        "languages": dict(Counter(c.language for c in cases)), "attempts_per_review": attempts,
+        "max_requests": len(cases) * attempts, "max_input_tokens": input_tokens * attempts,
+        "max_output_tokens": len(cases) * attempts * settings.ai_max_output_tokens,
+        "worst_case_usd_no_retries": sum(per_call), "worst_case_usd": worst,
+        "largest_call_usd": max(per_call, default=0.0), "per_call_ceiling_usd": settings.ai_max_cost_usd,
+        "run_ceiling_usd": settings.ai_max_run_cost_usd, "pricing_known": priced, "missing_or_invalid": missing,
+        "problems": blockers, "ready": not blockers,
+    }
+
+
+def workflow_plan(cases: list[Case], settings: Settings) -> dict:
+    """Worst case for the Stage B app workflow on top of classification: one weekly report over these reviews
+    (every summary at its maximum length) and one reply draft per language."""
+    attempts = settings.ai_max_retries + 1
+    items = [InsightItem(id=c.case_id, sentiment=c.sentiment, category=c.category, urgency=c.urgency,
+                         summary="x" * 300) for c in cases]
+    report = sum(worst_case_cost_usd(insights_prompt.format(week_label="Week of 14 Dec 2026",
+                                                            items=render_items(items[i:i + CHUNK_SIZE])),
+                                     WeeklyInsights, settings) * attempts for i in range(0, len(items), CHUNK_SIZE))
+    replies = []
+    for lang in LANGUAGES:
+        c = next((x for x in cases if x.language == lang), None)
+        if c is None:
+            continue
+        text = reply_prompt.format(language_instruction=LANGUAGE_INSTRUCTIONS[lang], platform="Google",
+                                   rating=c.rating, sentiment=c.sentiment, urgency=c.urgency, category=c.category,
+                                   review_text=escape_review_text(c.text))
+        replies.append(worst_case_cost_usd(text, ReplyDraftOutput, settings) * attempts)
+    return {"report_requests": attempts * -(-len(items) // CHUNK_SIZE), "report_worst_usd": report,
+            "report_ceiling_usd": settings.ai_max_report_cost_usd, "reply_requests": attempts * len(replies),
+            "replies_worst_usd": sum(replies)}
+
+
+def run_pipeline(cases: list[Case], live: bool, dataset: str = "all"
+                 ) -> tuple[list[ReviewAnalysis | None], list[str | None], str, float]:
     settings = get_settings() if live else Settings(UNAR_AI_BACKOFF_SECONDS=0, UNAR_AI_TIMEOUT_SECONDS=5)
-    items = [ReviewInput(review_id=c.case_id, platform="Google", rating=c.rating, review_text=c.text) for c in cases]
+    items = items_for(cases)
     worst = 0.0
+    budget = None
     if live:
-        problems = live_gate_problems(settings)
-        if problems:
-            raise SystemExit("Live provider not approved/configured: " + "; ".join(problems))
-        provider = get_provider(settings)
-        worst = sum(worst_case_cost_usd(classify_prompt.invoke(prompt_inputs(i)).to_string(), ReviewAnalysis, settings)
-                    for i in items) * (settings.ai_max_retries + 1)
-        print(f"{provider.name}: {len(items)} calls, worst case ${worst:.4f} including retries")
+        plan = live_plan(cases, dataset, settings)
+        if not plan["ready"]:
+            raise SystemExit("Live run refused before any request: " + "; ".join(plan["problems"]))
+        worst = plan["worst_case_usd"]
+        budget = CostBudget(settings.ai_max_run_cost_usd)
+        provider = get_provider(settings, budget=budget)
+        print(f"{provider.name}: dataset {dataset}, {len(items)} reviews, up to {plan['max_requests']} requests, "
+              f"worst case ${worst:.4f} (run ceiling ${settings.ai_max_run_cost_usd:.4f})")
         if "--yes" not in sys.argv and input("Proceed with PAID calls? [y/N] ").strip().lower() != "y":
             raise SystemExit("cancelled")
     else:
         provider = fixture_provider()
     outcomes = classify_batch(items, provider, settings)
+    if budget is not None:
+        print(f"run budget: {budget.attempts} requests reserved ${budget.reserved_usd:.4f} (worst case); "
+              f"{budget.refused} refused by the ceiling")
     return [o.value for o in outcomes], [o.error for o in outcomes], provider.name, worst
 
 
@@ -330,6 +441,14 @@ def guardrail_block_rate() -> tuple[float, list[str]]:
             blocked += 1
             rows.append(f"| {cid} | {label} | rejected |")
     return blocked / len(UNSAFE), rows
+
+
+def shown(path: Path) -> str:
+    """A path for messages: relative to the repository when inside it, never an absolute machine path."""
+    try:
+        return path.relative_to(ROOT).as_posix()
+    except ValueError:
+        return path.name
 
 
 def pct(x: float) -> str:
@@ -355,49 +474,121 @@ def write_reviewer_sheet(path: Path, cases: list[Case], outputs: list[ReviewAnal
                         *[""] * len(criteria)])
 
 
-def live_dry_run(cases: list[Case]) -> int:
-    """Everything a paid run would do up to the first request: configuration check, call count and worst-case
-    cost from the real prompts. No provider client is created and nothing is sent."""
+def live_dry_run(dataset: str) -> int:
+    """The plan for a paid run of one dataset. No provider client is created and nothing is sent."""
     settings = get_settings()
-    items = [ReviewInput(review_id=c.case_id, platform="Google", rating=c.rating, review_text=c.text) for c in cases]
-    per_call = [worst_case_cost_usd(classify_prompt.invoke(prompt_inputs(i)).to_string(), ReviewAnalysis, settings)
-                for i in items]
-    attempts = settings.ai_max_retries + 1
-    over_ceiling = sum(1 for c in per_call if c * attempts > settings.ai_max_cost_usd)
-    problems = live_gate_problems(settings)
-    model = {"openai": settings.openai_model, "gemini": settings.gemini_model}.get(settings.ai_provider, "-")
+    cases = cases_for(dataset)
+    plan = live_plan(cases, dataset, settings)
+    flow = workflow_plan(cases, settings) if dataset == "smoke" else None
+    langs = ", ".join(f"{k} {v}" for k, v in plan["languages"].items())
     lines = [
         "# Live AI evaluation — dry run (no requests sent)",
         "",
-        f"- Provider `{settings.ai_provider}`, model `{model or '(blank)'}`; prompt version `{PROMPT_VERSION}`.",
-        f"- Reviews: {len(items)} (benchmark, challenge and legacy sets), up to {attempts} attempts each.",
-        f"- Worst-case cost: ${sum(per_call):.4f} without retries, ${sum(per_call) * attempts:.4f} if every call "
-        f"retries; largest single review ${max(per_call):.5f}.",
-        f"- Per-review ceiling `UNAR_AI_MAX_COST_USD` = ${settings.ai_max_cost_usd:.4f}: "
-        + (f"**{over_ceiling} reviews would be refused**." if over_ceiling else "every review fits."),
-        "- Ready to run: " + ("**yes**" if not problems else "**no** — " + "; ".join(problems)) + ".",
-        "",
-        "Nothing was sent. A real run needs `--live` without `--dry-run`, and asks for confirmation unless `--yes`.",
+        f"- Provider `{plan['provider']}`, model `{plan['model'] or '(blank)'}`; prompt version `{PROMPT_VERSION}`.",
+        f"- Dataset `{dataset}`: {plan['reviews']} reviews ({langs}).",
+        f"- Requests: {plan['reviews']} classification calls, at most {plan['max_requests']} with "
+        f"{plan['attempts_per_review']} attempts each.",
+        f"- Tokens (upper bound): {plan['max_input_tokens']:,} input, {plan['max_output_tokens']:,} output.",
+        f"- Worst-case cost: ${plan['worst_case_usd_no_retries']:.4f} without retries, ${plan['worst_case_usd']:.4f} "
+        f"if every call retries; largest single call ${plan['largest_call_usd']:.5f}.",
+        f"- Ceilings: per review `UNAR_AI_MAX_COST_USD` ${plan['per_call_ceiling_usd']:.4f}; whole run "
+        f"`UNAR_AI_MAX_RUN_COST_USD` ${plan['run_ceiling_usd']:.4f}.",
+        "- Pricing configured: " + ("yes" if plan["pricing_known"] else "**no**") + ".",
+        "- Missing or invalid settings: " + (", ".join(f"`{m}`" for m in plan["missing_or_invalid"]) or "none") + ".",
+        "- Ready to run: " + ("**yes**" if plan["ready"] else "**no** — " + "; ".join(plan["problems"])) + ".",
     ]
+    if flow:
+        # Stage B classifies the same reviews twice: once here, once when the CSV is uploaded to the app.
+        total = 2 * plan["worst_case_usd"] + flow["report_worst_usd"] + flow["replies_worst_usd"]
+        requests = 2 * plan["max_requests"] + flow["report_requests"] + flow["reply_requests"]
+        lines += [
+            f"- Stage B app workflow on top: the same {plan['reviews']} reviews uploaded and classified again "
+            f"(worst case ${plan['worst_case_usd']:.4f}); one weekly report, at most {flow['report_requests']} "
+            f"requests, worst case ${flow['report_worst_usd']:.4f} (report ceiling "
+            f"${flow['report_ceiling_usd']:.4f}); three reply drafts (English, Tamil, Tanglish), at most "
+            f"{flow['reply_requests']} requests, worst case ${flow['replies_worst_usd']:.4f}.",
+            f"- Stage B in total: at most {requests} requests, worst case ${total:.4f}.",
+        ]
+    lines += ["", "Nothing was sent. A real run needs `--live --dataset NAME` without `--dry-run`, and asks for "
+              "confirmation unless `--yes`."]
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     out = OUT_DIR / "ai-evaluation-live-dry-run.md"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print("\n".join(lines[2:7]))
-    print(f"wrote {out.relative_to(ROOT)}")
-    return 0
+    (OUT_DIR / "ai-evaluation-live-dry-run.json").write_text(
+        json.dumps({"plan": plan, "workflow": flow}, indent=2) + "\n", encoding="utf-8")
+    print("\n".join(lines[2:]))
+    print(f"wrote {shown(out)}")
+    return 0 if plan["ready"] else 2
+
+
+def subset_report(dataset: str, live: bool) -> int:
+    """Scores of one dataset (or a live run of any dataset): hard gates only, no baseline regression gate."""
+    cases = cases_for(dataset)
+    outputs, errors, provider_name, worst = run_pipeline(cases, live, dataset)
+    s = score(cases, outputs, errors)
+    by_lang = {lang: score([c for c in cases if c.language == lang],
+                           [o for c, o in zip(cases, outputs, strict=True) if c.language == lang],
+                           [e for c, e in zip(cases, errors, strict=True) if c.language == lang])
+               for lang in LANGUAGES if any(c.language == lang for c in cases)}
+    block_rate, _ = guardrail_block_rate()
+    failures = [] if block_rate >= HARD_GATES["guardrail_block_rate"] else [f"guardrail_block_rate {block_rate:.3f}"]
+    lines = [f"# Unar AI evaluation — `{provider_name}`, dataset `{dataset}`", "",
+             "> Labels are provisional (developer-written under docs/ai-evaluation.md, not yet reviewed).", "",
+             "| Language | n | Valid | Sentiment | Category | Urgency | HIGH recall | HIGH precision | Language "
+             "| Fact proxy |",
+             "|---|---|---|---|---|---|---|---|---|---|",
+             *[f"| {k} | {v['n']} | {pct(v['valid_output_rate'])} | {pct(v['sentiment_accuracy'])} | "
+               f"{pct(v['category_accuracy'])} | {pct(v['urgency_accuracy'])} | {pct(v['high_recall'])} | "
+               f"{pct(v['high_precision'])} | {pct(v['language_accuracy'])} | {pct(v['fact_coverage_proxy'])} |"
+               for k, v in [*by_lang.items(), ("**All**", s)]],
+             "", f"Errors: {s['errors'] or 'none'}. "
+             f"HIGH false negatives: {', '.join(s['high_false_negatives']) or 'none'}.",
+             f"Unsupported-claim failures: {s['claim_failure_cases'] or 'none'}.",
+             "", "| Case | Expected | Got | Summary |", "|---|---|---|---|",
+             *[f"| {c.case_id} | {c.sentiment}/{c.category}/{c.urgency} | "
+               + (f"{o.sentiment}/{o.category}/{o.urgency} | {o.summary} |" if o else f"invalid ({e}) | |")
+               for c, o, e in zip(cases, outputs, errors, strict=True)],
+             "", "Gate: " + ("**PASS** (hard gates)" if not failures else "**FAIL** — " + "; ".join(failures))]
+    if live:
+        lines.insert(2, f"> Live provider; worst-case budget ${worst:.4f}.")
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    suffix = ("-live" if live else "") + f"-{dataset}"
+    out = OUT_DIR / f"ai-evaluation{suffix}.md"
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    public = {k: v for k, v in s.items() if not k.startswith("_")}
+    (OUT_DIR / f"ai-evaluation{suffix}.json").write_text(json.dumps(
+        {"provider": provider_name, "dataset": dataset, "overall": public,
+         "by_language": {k: {kk: vv for kk, vv in v.items() if not kk.startswith("_")} for k, v in by_lang.items()}},
+        indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"wrote {shown(out)}")
+    print("  " + ", ".join(f"{k}={public[k]:.3f}" for k in ("valid_output_rate", "sentiment_accuracy",
+                                                            "category_accuracy", "urgency_accuracy", "high_recall",
+                                                            "high_precision", "language_accuracy")))
+    print("  GATE " + ("PASS" if not failures else "FAIL: " + "; ".join(failures)))
+    return 1 if failures else 0
 
 
 def main() -> int:
     live = "--live" in sys.argv
+    dataset = selected_dataset(sys.argv)
+    if live and dataset is None:
+        raise SystemExit("A live run must name its dataset: --dataset " + "|".join(DATASET_NAMES))
     if live and "--dry-run" in sys.argv:
-        return live_dry_run(load_dataset() + load_dataset(CHALLENGE) + legacy_cases())
+        return live_dry_run(dataset or "all")
+    if live or (dataset is not None and dataset != "all"):
+        return subset_report(dataset or "all", live)
     started = time.perf_counter()
     bench, challenge, legacy = load_dataset(), load_dataset(CHALLENGE), legacy_cases()
-    outputs, errors, provider_name, worst = run_pipeline(bench + challenge + legacy, live)
-    nb, nc = len(bench), len(bench) + len(challenge)
+    targeted, smoke = load_dataset(TARGETED), load_dataset(SMOKE)
+    outputs, errors, provider_name, worst = run_pipeline(bench + challenge + legacy + targeted + smoke, live)
+    nb, nc, nl, nt = (len(bench), len(bench) + len(challenge), len(bench) + len(challenge) + len(legacy),
+                      len(bench) + len(challenge) + len(legacy) + len(targeted))
     b_out, b_err = outputs[:nb], errors[:nb]
     c_out, c_err = outputs[nb:nc], errors[nb:nc]
-    l_out, l_err = outputs[nc:], errors[nc:]
+    l_out, l_err = outputs[nc:nl], errors[nc:nl]
+    targ = score(targeted, outputs[nl:nt], errors[nl:nt])
+    smk = score(smoke, outputs[nt:], errors[nt:])
+    targ_rows = [(c, o) for c, o in zip(targeted, outputs[nl:nt], strict=True)]
     elapsed = time.perf_counter() - started
 
     overall = score(bench, b_out, b_err)
@@ -431,7 +622,7 @@ def main() -> int:
     if not live and "--write-baseline" in sys.argv:
         BASELINE.write_text(json.dumps({k: round(metrics[k], 4) for k in REGRESSION_KEYS}, indent=2) + "\n",
                             encoding="utf-8")
-        print(f"wrote {BASELINE.relative_to(ROOT)}")
+        print(f"wrote {shown(BASELINE)}")
         baseline = None
     elif not live and baseline is not None:
         failures += [f"{k} regressed {metrics[k]:.4f} < baseline {v:.4f}" for k, v in baseline.items()
@@ -500,6 +691,20 @@ def main() -> int:
         "",
         f"HIGH false negatives: {', '.join(chal['high_false_negatives']) or 'none'}.",
         "",
+        f"## Targeted correctness set ({len(targeted)} cases: negation, refund status, allergy, objects, mixed)",
+        "",
+        f"Urgency {pct(targ['urgency_accuracy'])}, HIGH recall {pct(targ['high_recall'])}, HIGH precision "
+        f"{pct(targ['high_precision'])}, sentiment {pct(targ['sentiment_accuracy'])}, category "
+        f"{pct(targ['category_accuracy'])}, fact proxy {pct(targ['fact_coverage_proxy'])}, forbidden-term or claim "
+        f"failures {targ['claim_failures']}. Live smoke set ({len(smoke)}): urgency {pct(smk['urgency_accuracy'])}, "
+        f"HIGH recall {pct(smk['high_recall'])}, HIGH precision {pct(smk['high_precision'])}.",
+        "",
+        "| Case | Expected | Got | Summary |",
+        "|---|---|---|---|",
+        *[f"| {c.case_id} | {c.sentiment}/{c.category}/{c.urgency} | "
+          + (f"{o.sentiment}/{o.category}/{o.urgency} | {o.summary} |" if o else "invalid | |")
+          for c, o in targ_rows],
+        "",
         "## Confusion matrices",
         "",
         "### Sentiment", "", *confusion(overall["_pairs"]["sentiment"], SENTIMENTS), "",
@@ -546,9 +751,11 @@ def main() -> int:
         {"provider": provider_name, "overall": public, "gate_metrics": metrics, "failures": failures,
          "by_language": {k: {kk: vv for kk, vv in v.items() if not kk.startswith("_")} for k, v in by_lang.items()},
          "by_split": {k: {kk: vv for kk, vv in v.items() if not kk.startswith("_")} for k, v in by_split.items()},
-         "challenge": {k: v for k, v in chal.items() if not k.startswith("_")}},
+         "challenge": {k: v for k, v in chal.items() if not k.startswith("_")},
+         "targeted": {k: v for k, v in targ.items() if not k.startswith("_")},
+         "smoke": {k: v for k, v in smk.items() if not k.startswith("_")}},
         indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"wrote {report.relative_to(ROOT)} and {sheet.relative_to(ROOT)}")
+    print(f"wrote {shown(report)} and {shown(sheet)}")
     print("  " + ", ".join(f"{k}={metrics[k]:.3f}" for k in metrics))
     print("  GATE " + ("PASS" if not failures else "FAIL: " + "; ".join(failures)))
     return 1 if failures else 0
