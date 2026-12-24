@@ -264,7 +264,9 @@ def test_live_run_must_name_a_dataset(ai_eval, monkeypatch):
 
 
 def test_dry_run_sends_nothing_and_plans_the_selected_dataset(ai_eval, monkeypatch, tmp_path):
-    settings = Settings(**APPROVED)
+    # The synthetic test prices ($1/M input) are several times the real ones, so the run ceiling here is set
+    # above the plan's synthetic worst case; the real smoke plan is checked by `--live --dry-run`.
+    settings = Settings(**{**APPROVED, "UNAR_AI_MAX_RUN_COST_USD": 1.5})
     monkeypatch.setattr(ai_eval, "get_settings", lambda: settings)
 
     def forbidden(*_a, **_k):
@@ -276,7 +278,7 @@ def test_dry_run_sends_nothing_and_plans_the_selected_dataset(ai_eval, monkeypat
     plan = json.loads((tmp_path / "ai-evaluation-live-dry-run.json").read_text(encoding="utf-8"))
     p = plan["plan"]
     assert p["dataset"] == "smoke" and p["reviews"] == 30 and p["max_requests"] == 90 and p["ready"]
-    assert p["provider"] == "openai" and p["model"] == "test-model" and 0 < p["worst_case_usd"] <= 1.0
+    assert p["provider"] == "openai" and p["model"] == "test-model" and 0 < p["worst_case_usd"] <= 1.5
     assert plan["workflow"]["reply_requests"] == 9
     text = (tmp_path / "ai-evaluation-live-dry-run.md").read_text(encoding="utf-8")
     assert "sk-test" not in text and "sk-test" not in json.dumps(plan)  # the key is never written
@@ -312,16 +314,21 @@ def test_smoke_csv_matches_the_smoke_dataset():
     assert all(r["annotation_status"] == "provisional_unreviewed" for r in rows)
 
 
-def test_prompts_ban_the_refund_wording_that_the_reply_guardrail_rejects():
-    """The reply guardrail rejects any reply containing "refund". The prompts must say so in the same terms,
-    or a review about a refund (received or pending) fails every attempt."""
+def test_prompts_and_reply_guardrail_agree_on_refund_wording():
+    """PR #8 policy, stated the same way to the model and enforced by the guardrail: a refund may be acknowledged
+    only when the customer confirms it arrived; a pending refund is "the payment"; nothing is promised."""
     from app.ai import prompts
     from app.ai.guards import GuardrailViolation, check_reply
 
-    with pytest.raises(GuardrailViolation):
-        check_reply("We are glad your refund arrived.", "English")
+    ack = "We are glad your refund arrived. Thank you for letting us know."
+    assert check_reply(ack, "English", "Refund received, thanks.") == ack
+    for review in ("Refund still not received.", None):
+        with pytest.raises(GuardrailViolation):
+            check_reply(ack, "English", review)
     for text in (prompts.CLASSIFY_SYSTEM, prompts.REPLY_SYSTEM):
-        assert 'never use the words "refund"' in " ".join(text.lower().split())
+        flat = " ".join(text.lower().split())
+        assert "acknowledge only what the customer explicitly confirms" in flat
+        assert '"the payment"' in flat and "never promise a refund" in flat
 
 
 def test_an_unsafe_suggested_reply_is_replaced_and_the_valid_analysis_is_kept():

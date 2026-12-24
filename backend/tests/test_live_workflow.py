@@ -41,6 +41,7 @@ def test_the_workflow_scores_the_stored_results_and_checks_report_and_replies(cl
     assert names["weekly report generated"] == gate.PASS
     assert names["report verified numbers match the stored reviews"] == gate.PASS
     assert names["report cites only reviews from its week"] == gate.PASS
+    assert names["every open HIGH complaint is in a theme or the critical-complaints section"] == gate.PASS
     assert all(names[f"{lang} reply drafted on the live provider and passes the guardrails"] == gate.PASS
                for lang in ("English", "Tamil", "Tanglish"))
     assert set(run["refunds"]) == {"SM-EN-06", "SM-TA-06", "SM-TG-06"}

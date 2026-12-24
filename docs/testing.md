@@ -60,6 +60,9 @@ backend/.venv/bin/python tests/product/ai_eval.py      # Windows: backend\.venv\
 - It writes `reports/quality/ai-evaluation.md`, `ai-evaluation.json` and a reviewer sheet `human-review.csv` (all git-ignored).
 - It exits with code 1 if a hard gate fails (guardrail block rate below 100%) or a fixture metric falls below [`fixture-baseline.json`](../tests/product/eval/fixture-baseline.json).
 - It measures the demo provider only. It says nothing about a live model.
+- The hard guardrail gate holds 18 unsafe outputs. Since PR #8, ten of them are judged against the review they
+  answer, for example a refund acknowledged while the review says it is still pending.
+- `--dataset semantics` runs the held-out Tamil and Tanglish meaning set (33 cases) on its own.
 
 ## C. Live AI evaluation (paid, opt-in)
 
@@ -82,7 +85,8 @@ What has been run, and the full procedure, is in [live-ai-verification.md](live-
 
 ## D. Human-reviewed multilingual evaluation
 
-**Not yet done.** No bilingual reviewer has assessed the semantic accuracy of live English summaries for Tamil and Tanglish reviews. Until then:
+**Not yet done** (status `NOT_RUN`). Each live run writes `human-review-sheet.csv` for it; the procedure and scoring
+criteria are in [human-review.md](human-review.md). No bilingual reviewer has assessed the semantic accuracy of live English summaries for Tamil and Tanglish reviews. Until then:
 
 - the automated checks confirm the format: one English sentence, with no Tamil script;
 - the evaluations above measure agreement with synthetic labels;

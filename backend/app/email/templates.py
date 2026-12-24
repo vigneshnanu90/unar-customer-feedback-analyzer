@@ -136,6 +136,15 @@ def report_email(digest: dict[str, Any], app_url: str) -> tuple[str, str, str]:
                                 f'{_e(t["explanation"])}</li>' for t in ins[key])
                 parts.append(f'<div style="font-size:13px;font-weight:700;margin:6px 0 4px;">{title}</div>'
                              f'<ul style="margin:0;padding-left:18px;font-size:13px;color:{TEXT};">{items}</ul>')
+        cov = ins.get("coverage") or {}
+        if cov.get("critical"):
+            items = "".join(
+                f'<li style="margin:0 0 6px;"><b>{_e(CATEGORY.get(g["category"], g["category"]))}</b> — '
+                f'{g["open"]} open: {_e(", ".join(g["open_review_ids"]))}'
+                f'{" …" if g["open"] > len(g["open_review_ids"]) else ""}</li>' for g in cov["critical"])
+            parts.append(f'<div style="font-size:13px;font-weight:700;margin:6px 0 4px;">Additional critical '
+                         f'complaints requiring attention</div><ul style="margin:0;padding-left:18px;font-size:13px;'
+                         f'color:{TEXT};">{items}</ul>')
         if ins["actions"]:
             items = "".join(f'<li style="margin:0 0 6px;">{_e(a["action"])}</li>' for a in ins["actions"])
             parts.append(f'<div style="font-size:13px;font-weight:700;margin:6px 0 4px;">Action items</div>'
@@ -173,6 +182,12 @@ def report_email(digest: dict[str, Any], app_url: str) -> tuple[str, str, str]:
     if ins is None:
         lines += ["", "Statistics only: AI insights for this week are not available."]
     else:
+        critical = (ins.get("coverage") or {}).get("critical") or []
+        if critical:
+            lines += ["", "Additional critical complaints requiring attention:"] + [
+                f"- {CATEGORY.get(g['category'], g['category'])}: {g['open']} open "
+                f"({', '.join(g['open_review_ids'])}{' …' if g['open'] > len(g['open_review_ids']) else ''})"
+                for g in critical]
         lines += ["", "Action items:"] + [f"{i}. {a['action']}" for i, a in enumerate(ins["actions"], start=1)]
     lines += ["", f"Urgent reviews still open: {int(m['high_open']['current'] or 0)}"]
     lines += [f"- {u['review_id']} ({u['platform']}): {u['excerpt']}" for u in digest["urgent"]]

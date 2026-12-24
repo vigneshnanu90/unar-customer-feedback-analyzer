@@ -1,9 +1,10 @@
-import { ArrowLeftRight, CheckCircle2, Download, LoaderCircle, RotateCcw, ShieldCheck, ThumbsDown, ThumbsUp } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, CheckCircle2, Download, LoaderCircle, RotateCcw, ShieldCheck, ThumbsDown, ThumbsUp } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { reportPdfUrl, type Report } from "@/api/client";
 import { useReport, useRequestInsights, useWeeks } from "@/api/hooks";
 import { useActiveAnalysis } from "@/components/ActiveAnalysis";
+import { toSearch } from "@/features/reviews/filters";
 import { ModeBadge } from "@/components/StatusBadges";
 import { EmptyState, ErrorState, PageHeader, Loading } from "@/components/States";
 import { Button } from "@/components/ui/button";
@@ -41,6 +42,65 @@ function ReviewChips({ ids, total }: { ids: string[]; total: number }) {
         {total > shown.length && <li className="px-1 text-xs text-muted">+{total - shown.length}</li>}
       </ul>
     </div>
+  );
+}
+
+/**
+ * Every HIGH complaint is accounted for: the AI themes cite some, and this section lists the open ones they leave
+ * out, grouped by topic, with a link to the full filtered list. Counts come from stored reviews (no AI). A resolved
+ * complaint is counted, never shown as a current incident. Hidden when there is nothing to list.
+ */
+export function CoverageSection({ report }: { report: Report }) {
+  const { t, formatNumber } = useI18n();
+  const cov = report.coverage;
+  if (!cov || (cov.critical.length === 0 && (report.status !== "ready" || cov.other.length === 0))) return null;
+  const themed = report.status === "ready" && report.complaints.length > 0;
+  const drill = (category: string, urgency: string[]) =>
+    `/reviews?${toSearch({ urgency, category: [category], status: ["open"], date_from: report.week_start, date_to: report.week_end }).toString()}`;
+  return (
+    <section aria-labelledby="coverage-heading" className="flex flex-col gap-4" data-testid="report-coverage">
+      {cov.critical.length > 0 && (
+        <div className="rounded-[var(--radius-lg)] border border-negative-fg/30 bg-negative-bg/40 p-5">
+          <h3 id="coverage-heading" className="flex items-center gap-2 text-lg font-semibold">
+            <AlertTriangle className="size-5 text-negative-fg" aria-hidden="true" />
+            {t(themed ? "report.coverageTitle" : "report.coverageTitleNoThemes")}
+          </h3>
+          <p className="mt-1 text-sm text-muted">
+            {t(themed ? "report.coverageHint" : "report.coverageHintNoThemes", { count: formatNumber(cov.high_uncited_open) })}
+          </p>
+          <ul className="mt-4 flex flex-col gap-4">
+            {cov.critical.map((g) => (
+              <li key={g.category} className="min-w-0">
+                <p className="font-semibold">
+                  {t(`category.${g.category}` as MessageKey)}
+                  <span className="tabular ml-2 text-sm font-medium text-ink">
+                    {t(g.open === 1 ? "report.coverageOpenOne" : "report.coverageOpen", { count: formatNumber(g.open) })}
+                    {g.resolved > 0 && ` · ${t("report.coverageResolved", { count: formatNumber(g.resolved) })}`}
+                  </span>
+                </p>
+                <ReviewChips ids={g.open_review_ids} total={g.open} />
+                <Link to={drill(g.category, ["high"])} className="mt-2 inline-flex min-h-6 items-center text-xs font-medium text-primary hover:underline">
+                  {t("report.coverageViewAll")}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {report.status === "ready" && cov.other.length > 0 && (
+        <p className="text-sm text-muted" data-testid="report-coverage-other">
+          {t("report.coverageOther")}{" "}
+          {cov.other.map((g, i) => (
+            <span key={g.category}>
+              {i > 0 && ", "}
+              <Link to={drill(g.category, ["medium", "low"])} className="font-medium text-ink hover:text-primary hover:underline">
+                {t(`category.${g.category}` as MessageKey)} {formatNumber(g.open)}
+              </Link>
+            </span>
+          ))}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -314,6 +374,9 @@ export function ReportsPage() {
                 </section>
               </div>
             )}
+            <div className="pt-8">
+              <CoverageSection report={r} />
+            </div>
           </article>
           <div className="lg:sticky lg:top-20 lg:self-start">
             <Verified report={r} />

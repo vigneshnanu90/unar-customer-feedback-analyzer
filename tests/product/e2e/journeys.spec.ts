@@ -205,3 +205,59 @@ test.describe("PR3 asynchronous weekly report", () => {
     expect(again.status).toBe("ready");
   });
 });
+
+test.describe("PR8 weekly report completeness", () => {
+  test("lists the critical complaints the themes leave out, drills down, follows resolve, and reads in Tamil", async ({ page }, testInfo) => {
+    await page.goto("/");
+    await page.getByRole("combobox", { name: "Demo scenarios" }).selectOption("two_weeks");
+    await page.getByRole("button", { name: "Load scenario" }).click();
+    await expect(page).toHaveURL(/\/(dashboard|compare)$/); // the two-week scenario opens the comparison
+    const id = (await page.evaluate(() => window.localStorage.getItem("unar.analysis"))) as string;
+    expect(id).toBeTruthy();
+    await expect
+      .poll(async () => (await (await page.request.get(`/api/v1/analyses/${id}/status`)).json()).status, { timeout: 60_000 })
+      .toBe("completed");
+
+    await page.goto("/reports");
+    await expect(page.locator("section[aria-labelledby='actions-heading'] ol > li")).toHaveCount(3, { timeout: 60_000 });
+    const report = await (await page.request.get(`/api/v1/analyses/${id}/report`)).json();
+    const cited = new Set<string>(report.complaints.flatMap((c: { review_ids: string[] }) => c.review_ids));
+    expect(report.coverage.critical.length).toBeGreaterThan(0); // this demo week's themes omit HIGH complaints
+    expect(report.coverage.high_in_themes + report.coverage.high_uncited_open + report.coverage.high_uncited_resolved)
+      .toBe(report.verified.high_urgency);
+
+    const section = page.getByTestId("report-coverage");
+    await expect(section.getByRole("heading", { name: "Additional critical complaints requiring attention" })).toBeVisible();
+    const first = report.coverage.critical[0];
+    for (const rid of first.open_review_ids.slice(0, 8)) {
+      expect(cited.has(rid)).toBe(false);
+      await expect(section.getByRole("link", { name: rid, exact: true })).toBeVisible();
+    }
+    await shot(page, testInfo, "report-coverage");
+    await expectAccessible(page, testInfo, "report-coverage");
+
+    // Drill-down: the filtered list holds every listed complaint.
+    await section.getByRole("link", { name: "View open high-urgency reviews about this topic" }).first().click();
+    await expect(page).toHaveURL(/\/reviews\?.*urgency=high/);
+    const query = new URL(page.url()).searchParams;
+    const drilled = await (await page.request.get(`/api/v1/analyses/${id}/reviews?${query.toString()}&page_size=100`)).json();
+    const drilledIds = new Set<string>(drilled.items.map((r: { review_id: string }) => r.review_id));
+    for (const rid of first.open_review_ids) expect(drilledIds.has(rid)).toBe(true);
+    await expect(page.getByRole("status").filter({ hasText: `${drilled.total} review` })).toBeVisible();
+
+    // Resolving a listed complaint removes it from the section without regenerating the report.
+    const target = first.open_review_ids[0];
+    const list = await (await page.request.get(`/api/v1/analyses/${id}/reviews`, { params: { q: target } })).json();
+    expect((await page.request.patch(`/api/v1/reviews/${list.items[0].id}`, { data: { status: "resolved" } })).ok()).toBe(true);
+    await page.goto("/reports");
+    await expect(page.locator("section[aria-labelledby='actions-heading'] ol > li")).toHaveCount(3);
+    const after = await (await page.request.get(`/api/v1/analyses/${id}/report`)).json();
+    expect(after.generated_at).toBe(report.generated_at);
+    await expect(page.getByTestId("report-coverage").getByRole("link", { name: target, exact: true })).toHaveCount(0);
+
+    await page.evaluate(() => window.localStorage.setItem("unar.locale", "ta"));
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "கவனிக்க வேண்டிய கூடுதல் முக்கிய புகார்கள்" })).toBeVisible({ timeout: 30_000 });
+    await expectAccessible(page, testInfo, "report-coverage-ta");
+  });
+});
