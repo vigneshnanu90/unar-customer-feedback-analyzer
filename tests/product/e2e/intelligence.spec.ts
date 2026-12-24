@@ -19,6 +19,25 @@ async function loadScenario(page: Page, dataset: string, label: string): Promise
   return id!;
 }
 
+test("all-batches review status follows resolve and reopen without refreshing", async ({ page, isMobile }) => {
+  await loadScenario(page, "two_weeks", "two weeks");
+  await page.goto("/reviews?scope=all&week_start=2026-12-14&category=packaging&sentiment=negative");
+  const row = isMobile ? page.locator('main ul[aria-label="Reviews"] li').first() : page.locator("tbody tr").first();
+  const drawer = page.getByRole("dialog");
+  await expect(row.getByText("Open", { exact: true })).toBeVisible();
+  for (const [action, next, status] of [
+    ["Mark resolved", "Reopen", "Resolved"],
+    ["Reopen", "Mark resolved", "Open"],
+  ]) {
+    await row.getByRole("button").first().click();
+    await drawer.getByRole("button", { name: action, exact: true }).click();
+    await expect(drawer.getByRole("button", { name: next, exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+    await expect(row.getByText(status, { exact: true })).toBeVisible();
+  }
+});
+
 test.describe("PR4-1 week-over-week comparison", () => {
   test("names the improved and deteriorated topics, with verified deltas and cited wording", async ({ page }, testInfo) => {
     await loadScenario(page, "two_weeks", "two weeks");

@@ -55,7 +55,6 @@ function AspectList({ review }: { review: Review }) {
 
 interface ReviewDrawerProps {
   reviewId: string | undefined;
-  analysisId: string | undefined;
   onClose: () => void;
 }
 
@@ -76,10 +75,10 @@ function nextReviewControl(): HTMLElement | null {
   return null;
 }
 
-export function ReviewDrawer({ reviewId, analysisId, onClose }: ReviewDrawerProps) {
+export function ReviewDrawer({ reviewId, onClose }: ReviewDrawerProps) {
   const { t, formatDate } = useI18n();
   const review = useReview(reviewId);
-  const setStatus = useSetReviewStatus(analysisId);
+  const setStatus = useSetReviewStatus();
   const r = review.data;
 
   return (

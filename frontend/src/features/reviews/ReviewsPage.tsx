@@ -83,7 +83,7 @@ export function ReviewWorkspace({ title, subtitle, fixed, hide, emptyText }: Rev
       ) : (
         <ReviewList page={reviews.data} loading={reviews.isFetching || loading} onOpen={setOpenReview} onPage={onPage} activeId={openReview} />
       )}
-      <ReviewDrawer reviewId={openReview} analysisId={analysisId} onClose={() => setOpenReview(undefined)} />
+      <ReviewDrawer reviewId={openReview} onClose={() => setOpenReview(undefined)} />
     </>
   );
 }

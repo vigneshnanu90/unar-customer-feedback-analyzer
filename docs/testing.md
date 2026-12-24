@@ -64,20 +64,21 @@ backend/.venv/bin/python tests/product/ai_eval.py      # Windows: backend\.venv\
 ## C. Live AI evaluation (paid, opt-in)
 
 ```bash
-backend/.venv/bin/python tests/product/ai_eval.py --live --dry-run   # free: readiness, call count, worst-case cost
-backend/.venv/bin/python tests/product/ai_eval.py --live
+backend/.venv/bin/python tests/product/ai_eval.py --live --dry-run --dataset smoke   # free: plan, sends nothing
+backend/.venv/bin/python tests/product/live_workflow.py --api http://127.0.0.1:PORT \
+    --approved-model openai:gpt-4o-mini --max-usd 1.00                               # PAID: application workflow
 ```
 
-`--dry-run` stops before the first request. It builds every real prompt to price it, reports what is missing from the
-configuration without printing any key, writes `reports/quality/ai-evaluation-live-dry-run.md`, and creates no
-provider client.
+- **The dry run** stops before the first request. It builds every real prompt to price it and reports missing
+  settings by name, without printing any key. It writes `reports/quality/ai-evaluation-live-dry-run.md` and creates
+  no provider client.
+- **A paid run** must name its dataset, the approved provider and model, and the approved spend. It refuses before any
+  request if the configuration differs or the worst case is higher. It is judged by the eight-part gate and writes
+  a new folder under `reports/quality/live/` (git-ignored), never overwriting an earlier run.
+- **Approval:** run it only with credentials and spending you have approved. Results depend on the model, its
+  version and its settings.
 
-The paid run sends the benchmark, challenge and legacy sets through the provider configured in `backend/.env`. Only the hard gates apply to live runs.
-
-- It prints the worst-case cost and asks for confirmation (`--yes` skips the prompt).
-- It writes `reports/quality/ai-evaluation-live.md`.
-- Run it only with credentials and spending you have approved. Results depend on the model, its version and its settings.
-- Live evaluation reports are not committed to this repository.
+What has been run, and the full procedure, is in [live-ai-verification.md](live-ai-verification.md).
 
 ## D. Human-reviewed multilingual evaluation
 
