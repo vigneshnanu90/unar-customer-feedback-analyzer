@@ -246,3 +246,58 @@ def test_evaluation_accepts_a_customer_confirmed_acknowledgement_and_still_flags
                            [], [], [], [], None)
     assert ai_eval.claim_failures(pending, analysis(RESOLVED_ACK)) == ["investigation_completed@reply"]
     assert ai_eval.claim_failures(pending, analysis("Your refund was credited today.")) == ["refund_completed@reply"]
+
+
+# ---- Language label follows the review's script (live finding, PR #8) ----------------------------------------
+
+@pytest.mark.parametrize(("text", "said", "expected"), [
+    ("Rice konjam vegala.", "Tamil", "Tanglish"),          # Latin letters cannot be Tamil script
+    ("Refund innum varala.", "Tamil", "Tanglish"),
+    ("சாதம் சரியாக வேகவில்லை.", "Tanglish", "Tamil"),     # Tamil script is Tamil
+    ("சாதம் சரியாக வேகவில்லை.", "English", "Tamil"),
+    ("Biryani super, ஆனால் delivery late.", "Tamil", "Tamil"),  # mixed scripts keep the model's label
+    ("The food was cold.", "English", "English"),
+    ("Saapadu semma taste.", "Tanglish", "Tanglish"),
+    ("12345!!", "Tamil", "Tamil"),                          # no letters: nothing to judge from
+])
+def test_language_label_is_consistent_with_the_script(text, said, expected):
+    from app.ai.guards import language_from_script
+
+    assert language_from_script(said, text) == expected
+    assert language_from_script(said, None) == said
+
+
+def test_guard_review_corrects_the_language_and_keeps_everything_else():
+    out = guard_review(analysis("Thank you for your feedback, we appreciate you writing to us.").model_copy(
+        update={"language": "Tamil"}), "Refund vandhuduchu, thanks.")
+    assert out.language == "Tanglish" and out.summary.startswith("Customer thanked")
+
+
+# ---- A summary never reports a foreign object the customer denied (live finding SM-TG-07, PR #8) ---------------
+
+@pytest.mark.parametrize(("review", "summary", "contradicts"), [
+    ("Food la plastic illa, aana rice konjam vegala.",
+     "Customer reported finding plastic in the food but the rice was undercooked.", True),
+    ("No glass in the food, but there was a metal piece in the curry.", "Customer found glass and metal in the curry.",
+     True),
+    ("Food la plastic illa, aana rice konjam vegala.",
+     "Customer reported no plastic in the food but the rice was slightly undercooked.", False),
+    ("The rice was slightly undercooked, but there was no plastic this time.",
+     "Customer noted the rice was undercooked but appreciated the absence of plastic.", False),
+    ("Food la plastic irundhuchu.", "Customer found a piece of plastic in the food.", False),
+    ("No glass in the food, but there was a metal piece in the curry.",
+     "Customer reported finding a metal piece in the curry.", False),
+    ("Plastic onnum illa, aana sambar romba uppu.", "Customer said the sambar was very salty, with no plastic.", False),
+])
+def test_summary_may_not_report_a_denied_foreign_object(review, summary, contradicts):
+    from app.ai.guards import denied_objects_affirmed
+
+    assert bool(denied_objects_affirmed(summary, review)) is contradicts
+    result = analysis("Thank you for your feedback, we appreciate you writing to us.").model_copy(
+        update={"summary": summary})
+    if contradicts:
+        with pytest.raises(GuardrailViolation, match="summary_contradicts_review"):
+            guard_review(result, review)  # not a reply fault: the whole result is retried, never kept
+    else:
+        assert guard_review(result, review).summary == summary
+    assert check_review_analysis(result).summary == summary  # without the review there is nothing to compare

@@ -8,7 +8,7 @@ from langchain_core.runnables import Runnable, RunnableLambda, RunnableParallel
 
 from app.ai.aspects import validate_aspects
 from app.ai.fixture import urgent_signal
-from app.ai.guards import GuardrailViolation, check_review_analysis
+from app.ai.guards import GuardrailViolation, check_review_analysis, language_from_script
 from app.ai.prompts import classify_prompt, escape_review_text
 from app.ai.providers import Provider
 from app.ai.runtime import Outcome, run_bounded
@@ -26,10 +26,15 @@ def guard_review(result: ReviewAnalysis, review_text: str | None = None) -> Revi
     """Content guardrails, keeping a valid analysis whose only fault is its suggested reply.
 
     `review_text` is the customer's review: a reply may acknowledge only what it confirms (`app.ai.claims`).
+    The language label is first made consistent with the review's script (`language_from_script`).
     A reply that promises a refund or claims an action is never kept: it is replaced by SAFE_REPLY, and the
     summary, sentiment, category and urgency (checked in full) are kept. Any other violation still rejects the
     result, so it is retried and, failing that, marked for review.
     """
+    language = language_from_script(result.language, review_text)
+    if language != result.language:
+        log.info("language label corrected from the review's script")
+        result = result.model_copy(update={"language": language})
     try:
         return check_review_analysis(result, review_text)
     except GuardrailViolation as exc:
