@@ -4,7 +4,7 @@ import logging
 from collections.abc import Callable, Iterator
 from typing import Any
 
-from langchain_core.runnables import Runnable, RunnableLambda
+from langchain_core.runnables import Runnable, RunnableLambda, RunnableParallel
 
 from app.ai.aspects import validate_aspects
 from app.ai.fixture import urgent_signal
@@ -22,20 +22,21 @@ SAFE_REPLY = ("Thank you for taking the time to share your feedback. Please shar
               "support team so we can look into this.")
 
 
-def guard_review(result: ReviewAnalysis) -> ReviewAnalysis:
+def guard_review(result: ReviewAnalysis, review_text: str | None = None) -> ReviewAnalysis:
     """Content guardrails, keeping a valid analysis whose only fault is its suggested reply.
 
+    `review_text` is the customer's review: a reply may acknowledge only what it confirms (`app.ai.claims`).
     A reply that promises a refund or claims an action is never kept: it is replaced by SAFE_REPLY, and the
     summary, sentiment, category and urgency (checked in full) are kept. Any other violation still rejects the
     result, so it is retried and, failing that, marked for review.
     """
     try:
-        return check_review_analysis(result)
+        return check_review_analysis(result, review_text)
     except GuardrailViolation as exc:
         if str(exc) != "reply_promises_or_claims_action":
             raise
         log.info("suggested reply rejected by guardrail; using the safe reply")
-        safe = check_review_analysis(result.model_copy(update={"suggested_reply": SAFE_REPLY}))
+        safe = check_review_analysis(result.model_copy(update={"suggested_reply": SAFE_REPLY}), review_text)
         safe._reply_replaced = True
         return safe
 
@@ -49,12 +50,11 @@ def _coerce(raw: Any) -> ReviewAnalysis:
 
 
 def build_classify_chain(provider: Provider) -> Runnable[dict[str, Any], ReviewAnalysis]:
-    """prompt → provider structured model → schema coercion → content guardrails."""
+    """prompt → provider structured model → schema coercion → content guardrails (which also see the review)."""
+    analyse = classify_prompt | provider.review_model | RunnableLambda(_coerce, name="coerce_review_analysis")
     return (
-        classify_prompt
-        | provider.review_model
-        | RunnableLambda(_coerce, name="coerce_review_analysis")
-        | RunnableLambda(guard_review, name="review_guardrails")
+        RunnableParallel(result=analyse, review_text=RunnableLambda(lambda inputs: inputs.get("review_text")))
+        | RunnableLambda(lambda d: guard_review(d["result"], d["review_text"]), name="review_guardrails")
     )
 
 

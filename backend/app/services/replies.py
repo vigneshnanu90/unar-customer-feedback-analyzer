@@ -130,7 +130,7 @@ def _generate(row: ReviewResult, language: str, provider: Provider, settings: Se
 
     def checked(raw: Any) -> str:
         out = raw if isinstance(raw, ReplyDraftOutput) else ReplyDraftOutput.model_validate(raw)
-        return check_reply(out.reply, language)
+        return check_reply(out.reply, language, row.review_text)
 
     chain = reply_prompt | model_for(provider, ReplyDraftOutput) | RunnableLambda(checked, name="reply_guardrails")
     return run_bounded(lambda: chain.invoke(inputs), timeout=settings.ai_timeout_seconds,

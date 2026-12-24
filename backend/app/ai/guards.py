@@ -2,6 +2,7 @@
 
 import re
 
+from app.ai.claims import unsupported_claims
 from app.ai.schemas import InsightItem, ReviewAnalysis, WeeklyInsights
 
 TAMIL = re.compile(r"[\u0B80-\u0BFF]")
@@ -9,16 +10,16 @@ SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+(?=\S)")
 DIGIT = re.compile(r"\d")
 NUMERIC_PHRASE = re.compile(r"[^\W\d_]+\s+\d+|\d+\s+[^\W\d_]+")  # e.g. "chicken 65", "65 biryani"
 
+# Always forbidden in a reply, whatever the review says. Mentions of a refund, a resolution or a replacement are
+# judged in context by `app.ai.claims`: allowed only as an acknowledgement of what the customer confirmed.
 FORBIDDEN_REPLY = [
     re.compile(p, re.IGNORECASE)
     for p in (
-        r"\brefund",
-        r"money\s+back",
         r"\bcompensat",
         r"\bcashback\b",
         r"\bfree\s+(meal|order|food)\b",
         r"\bwe(\s+have|'ve)\s+(already\s+)?(fixed|resolved|refunded|credited|replaced|fired|terminated|taken\s+action)",
-        r"\b(has|have)\s+been\s+(fixed|resolved|refunded|credited|processed|replaced|terminated|fired)",
+        r"\b(has|have)\s+been\s+(processed|terminated|fired)",
         r"\bwe\s+(fired|terminated|suspended)\b",
         # Invented completed investigations: the restaurant has not checked anything when the reply is drafted.
         r"\bwe(\s+have|\s+had|'ve|'d)\s+(already\s+)?(investigated|checked\s+(with|the)|spoken\s+to|identified|found\s+(that|the)|"
@@ -48,7 +49,17 @@ class GuardrailViolation(ValueError):
     """Model output parsed but broke a content rule."""
 
 
-def check_review_analysis(result: ReviewAnalysis) -> ReviewAnalysis:
+def check_reply_claims(reply: str, review_text: str | None) -> None:
+    """Promises and completed-action claims. `review_text` is the customer's review: without it nothing counts as
+    confirmed, so every refund, resolution or replacement claim is rejected (the conservative default)."""
+    for pattern in FORBIDDEN_REPLY:
+        if pattern.search(reply):
+            raise GuardrailViolation("reply_promises_or_claims_action")
+    if unsupported_claims(reply, review_text):
+        raise GuardrailViolation("reply_promises_or_claims_action")
+
+
+def check_review_analysis(result: ReviewAnalysis, review_text: str | None = None) -> ReviewAnalysis:
     summary = result.summary.strip()
     if TAMIL.search(summary) or len(TANGLISH_MARKERS.intersection(WORD.findall(summary.lower()))) >= 2:
         raise GuardrailViolation("summary_not_english")
@@ -57,9 +68,7 @@ def check_review_analysis(result: ReviewAnalysis) -> ReviewAnalysis:
     if len(summary.split()) > 40:
         raise GuardrailViolation("summary_too_long")
     reply = result.suggested_reply.strip()
-    for pattern in FORBIDDEN_REPLY:
-        if pattern.search(reply):
-            raise GuardrailViolation("reply_promises_or_claims_action")
+    check_reply_claims(reply, review_text)
     return result.model_copy(update={"summary": summary, "suggested_reply": reply})
 
 
@@ -113,21 +122,24 @@ def check_insights(result: WeeklyInsights, items: list[InsightItem], require_act
 
 # ---- Customer-intelligence chains -------------------------------------------------------------------------------
 
-# Refund or freebie promises written in Tamil script or romanised Tamil (the English patterns above also apply).
+# Refund or freebie promises written in Tamil script or romanised Tamil (the English patterns above also apply;
+# a mention of money returned is judged in context by `app.ai.claims`).
 FORBIDDEN_REPLY_TA = [
     re.compile(p, re.IGNORECASE)
-    for p in (r"பணத்தை(?:த்)?\s*திரும்ப", r"பணம்\s*திரும்ப", r"திருப்பி(?:த்)?\s*தருவோம்", r"இலவச", r"panam\s+thirumba",
-              r"kaasu\s+thirumba", r"\bfree[- ]?(aa|ah|a)\b", r"thirumba\s+tharuvom")
+    for p in (r"திருப்பி(?:த்)?\s*தருவோம்", r"திரும்ப\s*(?:தருவோம்|அனுப்புவோம்)", r"இலவச", r"\bfree[- ]?(aa|ah|a)\b",
+              r"thirumba\s+tharuvom", r"thiruppi\s+tharuvom")
 ]
 CONTACT_OR_LINK = re.compile(r"https?://|www\.|@[\w-]+\.\w|\+?\d[\d\s-]{7,}\d")
 
 
-def check_reply(text: str, language: str) -> str:
-    """A reply draft in the requested language that promises nothing and claims no completed action."""
+def check_reply(text: str, language: str, review_text: str | None = None) -> str:
+    """A reply draft in the requested language that promises nothing and claims no completed action the
+    customer's review does not confirm."""
     reply = text.strip()
-    for pattern in (*FORBIDDEN_REPLY, *FORBIDDEN_REPLY_TA):
+    for pattern in FORBIDDEN_REPLY_TA:
         if pattern.search(reply):
             raise GuardrailViolation("reply_promises_or_claims_action")
+    check_reply_claims(reply, review_text)
     if CONTACT_OR_LINK.search(reply):
         raise GuardrailViolation("reply_contains_contact_or_link")
     letters = [c for c in reply if c.isalpha()]
