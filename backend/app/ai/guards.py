@@ -3,6 +3,7 @@
 import re
 
 from app.ai.claims import unsupported_claims
+from app.ai.facts import summary_contradictions
 from app.ai.schemas import InsightItem, ReviewAnalysis, WeeklyInsights
 
 TAMIL = re.compile(r"[\u0B80-\u0BFF]")
@@ -64,40 +65,6 @@ def language_from_script(language: str, review_text: str | None) -> str:
     return language
 
 
-# How a summary may report a denial ("no plastic", "the absence of plastic", "free from glass").
-SUMMARY_DENIAL = re.compile(r"\b(no|not|never|without|absence|absent|lack|lacking|denied|free of|free from|none|"
-                            r"nothing|zero)\b", re.IGNORECASE)
-
-
-def denied_objects_affirmed(summary: str, review_text: str | None) -> list[str]:
-    """Foreign objects the review only denies ("Food la plastic illa") that the summary nonetheless reports as
-    present ("Customer reported finding plastic"). Uses the review-side clause negation of `app.ai.signals`."""
-    from app.ai.signals import FOREIGN_OBJECT, affirmed, negated_claims, object_in_food, pattern
-
-    if not review_text:
-        return []
-    review = review_text.lower()
-    denied = {phrase.split()[-1] for _lo, _hi, group, phrase in negated_claims(review) if group == "object"}
-    if not denied:
-        return []
-    present = set()
-    hit = object_in_food(review)
-    if hit:
-        present.add(hit[1].split()[-1])
-    found = affirmed(review, FOREIGN_OBJECT)
-    if found:
-        present.add(FOREIGN_OBJECT[found[1]].split()[-1])
-    text = summary.lower()
-    out = []
-    for noun in sorted(denied - present):
-        for m in pattern(noun).finditer(text):
-            before = " ".join(text[: m.start()].split()[-4:])
-            if not SUMMARY_DENIAL.search(before):
-                out.append(noun)
-                break
-    return out
-
-
 def check_reply_claims(reply: str, review_text: str | None) -> None:
     """Promises and completed-action claims. `review_text` is the customer's review: without it nothing counts as
     confirmed, so every refund, resolution or replacement claim is rejected (the conservative default)."""
@@ -116,7 +83,7 @@ def check_review_analysis(result: ReviewAnalysis, review_text: str | None = None
         raise GuardrailViolation("summary_not_one_sentence")
     if len(summary.split()) > 40:
         raise GuardrailViolation("summary_too_long")
-    if denied_objects_affirmed(summary, review_text):
+    if summary_contradictions(summary, review_text):
         raise GuardrailViolation("summary_contradicts_review")
     reply = result.suggested_reply.strip()
     check_reply_claims(reply, review_text)
