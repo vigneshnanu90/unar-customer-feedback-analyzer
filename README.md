@@ -137,7 +137,7 @@ Also added in this release: [aspect-based sentiment](docs/ai-insights.md#aspect-
 - **Analysis history:** past batches can be reopened, failed rows retried, and batches deleted together with their data.
 - **Background processing:** batches run in a separate worker with checkpointing, leases and automatic retries with backoff.
 - **Failed-review recovery:** rows that exhaust retries become *needs review* and can be re-queued.
-- **Urgency safety net:** multilingual policy signals in English, Tamil and Tanglish (illness and allergy, foreign objects, spoiled food, hygiene, tampered parcels, wrong or undelivered orders, abuse, refund and legal escalation) can raise urgency to *high* but never lower it. On the held-out evaluation split they catch 77% of HIGH cases with no false alarms ([evaluation](docs/ai-evaluation.md)).
+- **Urgency safety net:** multilingual policy signals in English, Tamil and Tanglish (illness and allergy, foreign objects, spoiled food, hygiene, tampered parcels, wrong or undelivered orders, abuse, refund and legal escalation) can raise urgency to *high* but never lower it. On the held-out evaluation split they catch 77% of HIGH cases with no false alarms ([evaluation](docs/ai-evaluation.md)). Each claim is read in its own clause, so a denied problem ("no glass in the food"), a refund that already arrived or an allergy note with no reported reaction does not raise a false alert. An allergy instruction reported as ignored still does.
 - **Reply guardrails:** replies may not promise refunds or compensation, or claim an action was taken. Unar never posts replies.
 - **Review explorer:** full-text search plus combinable filters by date, platform, language, rating, category, urgency, sentiment and status.
 - **Workspace isolation:** anonymous per-browser workspaces (httpOnly cookie); other workspaces' IDs return 404.
@@ -351,6 +351,7 @@ Backend settings come from environment variables and `backend/.env` (git-ignored
 | `OPENAI_API_KEY` / `UNAR_OPENAI_MODEL` | — / `gpt-4o-mini` | OpenAI credentials and model |
 | `UNAR_AI_MAX_COST_USD` | `0.05` | Worst-case cost ceiling per model invocation, retries included |
 | `UNAR_AI_MAX_REPORT_COST_USD` | `0.25` | Worst-case cost ceiling for one weekly report's AI insights |
+| `UNAR_AI_MAX_RUN_COST_USD` | `1.00` | Worst-case cost ceiling for one whole live analysis or live evaluation run |
 | `UNAR_INLINE_WORKER` | `false` (`true` in `.env.example`) | Run the worker inside the API process |
 | `UNAR_EMAIL_PROVIDER` | `disabled` | `disabled`, `capture` (writes files, sends nothing) or `smtp` |
 | `UNAR_SCHEDULED_EMAIL_ENABLED` | `false` | Allow automatic Monday report emails |
@@ -389,6 +390,7 @@ After restarting the API and worker, the interface shows a **Live AI** badge and
 **Safeguards**
 - **Missing settings:** starting an analysis returns `503 live_ai_disabled` and lists what is missing.
 - **Cost ceiling:** every call is priced worst-case before sending. Calls above the ceiling are refused with `cost_ceiling` and are not retried.
+- **Run ceiling:** a live analysis whose reviews could cost more than `UNAR_AI_MAX_RUN_COST_USD` in the worst case is refused before it starts. A call is also refused when the model's prices are not configured.
 
 **Other options**
 - **Gemini:** set `UNAR_AI_PROVIDER=gemini`, plus `GOOGLE_API_KEY`, `UNAR_GEMINI_MODEL`, `UNAR_GEMINI_REGION` and that model's prices.
@@ -452,7 +454,7 @@ All routes are under `/api/v1` and use the `unar_session` cookie created by `POS
 | Frontend tests and checks | Components, filters, i18n, motion; TypeScript; ESLint; production build | `cd frontend && npm test && npm run typecheck && npm run lint && npm run build` |
 | Browser end-to-end | 20 user journeys (including the customer-intelligence journeys PR4-1 to PR4-8) on desktop and mobile, plus 5-width responsive sweeps in English and Tamil, with axe accessibility checks | `cd frontend && npx playwright test` |
 | Demo-provider evaluation | 304-review synthetic English/Tamil/Tanglish benchmark plus guardrail cases, metrics per language ([details](docs/ai-evaluation.md); offline, free) | `python tests/product/ai_eval.py` |
-| Live AI evaluation | The same benchmark against the configured live model (**paid**, asks for confirmation; not yet run) | `python tests/product/ai_eval.py --live` |
+| Live AI evaluation | One named dataset against the configured live model (**paid**, asks for confirmation; not yet run). Plan it first with `--dry-run`, which sends nothing | `python tests/product/ai_eval.py --live --dry-run --dataset smoke` |
 
 No automated test calls a paid provider. Human-reviewed multilingual evaluation has not been done yet. Prerequisites, database settings and what each layer does and does not prove are in [docs/testing.md](docs/testing.md).
 

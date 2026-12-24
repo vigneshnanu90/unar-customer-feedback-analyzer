@@ -34,6 +34,7 @@ Backend settings are defined in [`backend/app/config.py`](../backend/app/config.
 | `UNAR_AI_INPUT_USD_PER_MTOK` | `0` | Model input price, USD per million tokens (required for live mode) |
 | `UNAR_AI_OUTPUT_USD_PER_MTOK` | `0` | Model output price, USD per million tokens (required for live mode) |
 | `UNAR_AI_MAX_COST_USD` | `0.05` | Worst-case cost ceiling per model invocation, retries included |
+| `UNAR_AI_MAX_RUN_COST_USD` | `1.00` | Worst-case ceiling for one whole live run. A live analysis whose reviews could cost more (every retry included) is refused before it starts (`422 cost_ceiling`), and so is retrying failed rows above it. The live evaluation reserves every request, retries included, against it |
 | `UNAR_AI_MAX_REPORT_COST_USD` | `0.25` | Worst-case ceiling for one weekly report's AI insights, all chunks and retries together. A report over it is not sent (`ai_unavailable`, error `cost_ceiling`); its verified numbers are still shown |
 | `UNAR_AI_MAX_OUTPUT_TOKENS` | `800` | Output token allowance |
 | `UNAR_AI_TEMPERATURE` | `0` | Blank omits the parameter (some models reject it) |

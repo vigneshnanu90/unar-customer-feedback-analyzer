@@ -12,7 +12,9 @@ How Unar's review classification is evaluated, what the numbers mean and, just a
 | Legacy regression set | 40 inline cases in [`ai_eval.py`](../tests/product/ai_eval.py), kept unchanged so results stay comparable with earlier versions |
 | Runner | [`tests/product/ai_eval.py`](../tests/product/ai_eval.py): offline by default, no network, no cost |
 | Challenge set | [`unar-challenge-v1.jsonl`](../tests/product/eval/unar-challenge-v1.jsonl): 60 cases written and frozen before the PR #5 rule changes, never used for tuning (see below) |
-| Live runs | Not executed. They need approved credentials, model and spend. `--live --dry-run` checks readiness and the worst-case cost without sending anything. |
+| Targeted correctness set | [`unar-correctness-v1.jsonl`](../tests/product/eval/unar-correctness-v1.jsonl): 25 cases (English 12, Tamil 6, Tanglish 7) for negation, refund status, allergy instructions, objects in context and mixed reviews, written for PR #6 with new wording (see below) |
+| Live smoke set | [`unar-live-smoke-v1.jsonl`](../tests/product/eval/unar-live-smoke-v1.jsonl): 30 reviews (10 per language), labels written before any live run; the same reviews are in [`samples/unar-live-smoke-30.csv`](../samples/unar-live-smoke-30.csv) for upload |
+| Live runs | One approved smoke run (30 reviews, `gpt-4o-mini`, December 2026), results below. Any other live run needs approved credentials, model and spend. `--live --dry-run --dataset NAME` checks readiness, request count, tokens and the worst-case cost without sending anything. |
 
 No real customer data is used. Every review was written for this dataset. Similarities to real reviews are coincidental.
 
@@ -62,7 +64,9 @@ These rules decide the expected labels. Ambiguous cases carry an `ambiguity_note
 **Urgency**
 
 - **High:**
-  - illness or an allergic reaction after eating;
+  - illness or an allergic reaction after eating, as the customer reports it;
+  - an allergy instruction reported as ignored (the allergen was served despite a stated allergy), even when no
+    reaction is reported. The summary says the instruction was ignored and never claims a reaction;
   - a foreign object;
   - spoiled or raw food;
   - a hygiene failure that affects food;
@@ -70,12 +74,21 @@ These rules decide the expected labels. Ambiguous cases carry an `ambiguity_note
   - an order not received, or its main item missing;
   - tampered packaging;
   - abuse, threats, discrimination or physical contact;
-  - an explicit refund demand, or a threat of legal or regulatory escalation.
+  - an explicit refund demand, or a threat of legal or regulatory escalation. A refund still pending, approved but
+    not received, partial, refused or reversed counts as a demand. A refund the customer says has arrived does not.
 - **Medium:**
   - an actionable complaint without safety or escalation, such as delays, billing errors, leaks, app failures and rude but not abusive behaviour;
   - money deducted without a refund demand;
   - a missing side item.
 - **Low:** praise, taste preferences, minor inconveniences and suggestions.
+- **Claims are read in their own clause.** A problem the customer denies ("no glass in the food", "the food was not
+  spoiled", "plastic illa") is not reported, but a later clause can still report one ("no issue with delivery, but
+  there was a metal piece in the food"). Words such as staple, glass or pin are foreign objects only when the review
+  places them in the food ("rice is a staple food" and "a glass of juice" are not).
+- **Mixed reviews:** praise plus a specific, actionable complaint (a stated delivery time, a missing item, an extra
+  charge, a leak, food arriving cold) is neutral and medium at a rating of 3 or below. The complaint owns the
+  category, and the summary keeps both sides and the stated figure ("a 90-minute delivery time"). A long duration on
+  its own is never HIGH. Food that arrives cold is a delivery complaint.
 
 **Language**
 
@@ -183,14 +196,71 @@ cases: 20 per language, each with 9 HIGH, 7 medium and 4 low. They were written 
   and include indirect harm ("the dog took the parcel left at the gate") and mixed cases where a refund refusal
   follows a wrong order.
 
+### PR #6: correctness fixes
+
+PR #6 fixed five ways the demo analyser and the urgency safety net misread reviews. The safety net runs after
+every live model too, so these errors would also have raised false HIGH alerts on live results.
+
+1. **Negated problems** were reported as found ("No glass in the food, just a missing spoon" became HIGH, "Customer
+   found glass in the food"). Presence claims (objects, illness, spoiled food) are now checked for a negation inside
+   their own clause: English negators shortly before the term, Tamil and Tanglish negatives shortly after it
+   (இல்லை, illa, -வில்லை). Clauses end at punctuation and at contrast words, so a later clause still counts.
+2. **Received refunds** were read as refund demands. Refund wording now has a status: requested, pending,
+   approved but not received, partial, refused, reversed or completed. Completed refunds are low urgency, with
+   "Customer confirmed that their refund was received."
+3. **Allergy mentions** were all summarised as "an allergic reaction after eating". An ignored allergy instruction
+   is still HIGH, but reads "Customer reported that their son's cashew allergy instruction was ignored." A reaction
+   is reported only when the customer describes one, as their report. An allergy mention with no reaction, or
+   instructions that were followed, is not HIGH.
+4. **Ambiguous objects:** "a staple hidden in the rice" was missed, while "a glass of juice" had to be suppressed
+   by special cases. Staples, pins, screws, nails, wire, blades, needles, sharp or broken pieces and similar words
+   now count only in a clause that places them in the food, with explicit non-food uses ruled out.
+5. **Mixed reviews** lost their complaint ("Excellent food, delivery took 90 minutes" became "Customer enjoyed the
+   food"). The summary now keeps both sides and the stated figure: "Customer praised the food but reported a
+   90-minute delivery time." No promised time is invented.
+
+The same rules are written into the live classification, reply and insights prompts (prompt version
+`2026-12-24.2`). A new reply guardrail rejects medical advice such as telling a customer to take a medicine.
+
+| Benchmark, fixture | Before PR #6 | After PR #6 |
+|---|---|---|
+| Sentiment accuracy (macro-F1) | 96.4% (0.905) | 96.4% (0.905) |
+| Category accuracy (macro-F1) | 87.5% (0.875) | 88.5% (0.884) |
+| Urgency accuracy | 91.1% | 91.4% |
+| HIGH recall (precision) | 91.3% (100%), 63 of 69 | 92.8% (100%), 64 of 69 |
+| Required-fact coverage (keyword proxy) | 50.8% | 52.0% |
+| Dev: HIGH recall / category F1 | 96.2% / 0.898 | 98.1% / 0.908 |
+| **Held-out:** HIGH recall / category F1 / urgency | 76.5% / 0.827 / 85.0% | 76.5% / 0.835 / 85.0% |
+| **Challenge:** HIGH recall / urgency / category F1 | 96.3% / 98.3% / 0.936 | 96.3% / 98.3% / 0.936 |
+| Legacy: field accuracy / HIGH recall | 99.4% / 100% | 99.4% / 100% |
+
+No benchmark or challenge label was changed. No metric fell below `fixture-baseline.json`, so the baseline file
+was left as it was. Six challenge summaries changed wording without changing labels: a symptom is now named
+("hives" rather than "an allergic reaction"), stated delay times are kept, and one case now names the pin found in
+the food rather than only the undercooked meat.
+
+**Targeted set: measured first, then used.** The 25 targeted cases were written from the policy before they were
+run. Their first run is the independent measurement: urgency accuracy 44% before PR #6 and **80%** with the first
+PR #6 rules. The remaining misses showed general gaps (Tamil "one and a half hours", a reaction described without
+the word "allergy", a dish name as praise, a cue word before an allergen). These were fixed as general rules, not by
+matching the cases. After that the set reached 100%, but it is no longer independent, so treat it as a regression
+set. The live smoke set was also scored by the fixture: 96.7% urgency and 100% HIGH recall.
+
+**Label conflict, reported rather than resolved.** Smoke case SM-EN-09 ("Tasty meals, but the portion felt small
+for 350 rupees", rating 3) was labelled neutral/price/medium. Benchmark case EN-019 ("Taste was good but the
+portion has become tiny for the same Rs 220") is labelled low. The analyser follows the older benchmark label,
+treating a small portion as a value judgement rather than an actionable complaint, so SM-EN-09 is scored as a miss.
+Neither label was changed. A bilingual reviewer should settle the policy.
+
 ## Running
 
 ```bash
 # Windows: backend\.venv\Scripts\python tests\product\ai_eval.py
 backend/.venv/bin/python tests/product/ai_eval.py                    # offline, free; exit 1 on a failed gate
 backend/.venv/bin/python tests/product/ai_eval.py --write-baseline   # accept the current fixture results
-backend/.venv/bin/python tests/product/ai_eval.py --live --dry-run   # live plan: readiness, calls, worst-case cost; sends nothing
-backend/.venv/bin/python tests/product/ai_eval.py --live             # PAID: prints the worst-case cost, asks to confirm
+backend/.venv/bin/python tests/product/ai_eval.py --dataset targeted # one dataset: smoke|targeted|challenge|benchmark|legacy|all
+backend/.venv/bin/python tests/product/ai_eval.py --live --dry-run --dataset smoke   # live plan; sends nothing
+backend/.venv/bin/python tests/product/ai_eval.py --live --dataset smoke             # PAID: asks to confirm
 ```
 
 Outputs in `reports/quality/` (git-ignored):
@@ -198,8 +268,78 @@ Outputs in `reports/quality/` (git-ignored):
 - `ai-evaluation.md` contains the tables, confusion matrices, missed critical complaints and guardrail results.
 - `ai-evaluation.json` contains the machine-readable metrics.
 - `human-review.csv` is the reviewer sheet.
-- `ai-evaluation-live-dry-run.md` (from `--dry-run`) records whether a live run is configured, the number of calls and
-  the worst-case cost. It never prints a key and creates no provider client.
+- `ai-evaluation-live-dry-run.md` and `.json` (from `--dry-run`) record:
+  - the provider, model, dataset and review count;
+  - the maximum number of requests and tokens, retries included;
+  - the worst-case cost against the per-review ceiling `UNAR_AI_MAX_COST_USD` and the whole-run ceiling
+    `UNAR_AI_MAX_RUN_COST_USD`;
+  - for `smoke`, the extra worst case of one weekly report and three reply drafts;
+  - missing or invalid settings, by name.
+
+  The dry run never prints a key, creates no provider client and opens no connection, and it exits 2 when a real
+  run would be refused (unknown prices, a ceiling exceeded, a missing setting).
+
+**Live-run safety.** A live run must name its dataset. Before the first request it checks the same plan and refuses
+if the plan is not ready. During the run, every attempt (retries included) reserves its worst-case price against
+`UNAR_AI_MAX_RUN_COST_USD`, under a lock, before it is sent. Concurrent calls, retries, report insights and reply
+drafts made through the same provider therefore cannot together exceed the ceiling. When a call fails or is refused,
+the review is marked as failed, never filled in by the fixture.
+
+**Live dry run (recorded for PR #6, smoke set).** Provider `openai`, model `gpt-4o-mini`, 30 reviews (10 per
+language), at most 90 requests. Worst case $0.0443 without retries and $0.1330 with every retry. The full smoke
+procedure below adds a second classification of the same reviews in the app, one weekly report and three replies:
+at most 192 requests and $0.2811 in the worst case. The challenge set (60 reviews) would cost at most $0.2663. The
+benchmark ($1.35) and `all` ($2.04) are refused by the default $1.00 run ceiling. No request was sent.
+
+### Live smoke results (`openai:gpt-4o-mini`, prompt `2026-12-24.1`)
+
+The first approved live run covered the 30 smoke reviews, with 36 requests and $0.053 reserved at worst-case prices.
+These are the results of one model on 30 synthetic reviews, not a benchmark score.
+
+| Language | Valid | Sentiment | Category | Urgency | HIGH recall (precision) |
+|---|---|---|---|---|---|
+| English | 90% | 90% | 90% | 80% | 100% (100%) |
+| Tamil | 90% | 90% | 90% | 70% | 75% (100%) |
+| Tanglish | 90% | 90% | 90% | 80% | 100% (100%) |
+| **All** | 90% | 90% | 90% | 76.7% | 90.9% (100%) |
+
+What the run showed:
+
+- **The correctness rules held.** Ignored allergy instructions were HIGH without claiming a reaction. Denied
+  problems ("no stones", "no plastic") were not reported as found. Stated delivery times were kept.
+- **All three invalid results were refund reviews.** The model wrote replies such as "We're glad to hear that your
+  refund has been processed", which the reply guardrail rejects, so the whole result failed after every retry.
+  - The prompts now forbid the word "refund" in replies (prompt `2026-12-24.2`).
+  - A valid analysis whose only fault is its suggested reply now keeps its summary and labels, with a fixed safe
+    reply in place of the rejected one. The guardrail is unchanged and the rejected text is never stored.
+  - A live recheck of the three refund reviews returned three valid results on the first attempt.
+- **Remaining differences from the labels:**
+  - The model rates price, portion and coupon complaints as low where the policy says medium.
+  - It files refunds under `app` where the labels say `price`.
+  - The Tamil and Tanglish reply drafts need a human check for wording that suggests the restaurant already
+    knew of the problem.
+- **Not explained yet:** in the app run, the failing English refund review stayed in processing for about ten minutes
+  before being marked `provider_error`, although a direct call failed with a guardrail error in seconds.
+
+### Live smoke procedure (needs the owner's approval)
+
+1. **Approve** the provider, model, dataset and maximum spend shown by the dry run.
+2. **Plan:** `python tests/product/ai_eval.py --live --dry-run --dataset smoke` must report *Ready to run: yes*.
+3. **Classify:** `python tests/product/ai_eval.py --live --dataset smoke`, then confirm. Results go to
+   `reports/quality/ai-evaluation-live-smoke.md` and `.json` (git-ignored), with the requests reserved against the
+   run budget.
+4. **App workflow** on a separate Compose project with the same live settings and `UNAR_EMAIL_PROVIDER=capture`:
+   - upload `samples/unar-live-smoke-30.csv` and wait for the analysis to finish (the run ceiling is checked first);
+   - generate AI insights for the week of 14 December 2026 on the Weekly report page;
+   - write one reply each for SM-EN-08 (English), SM-TA-08 (Tamil) and SM-TG-08 (Tanglish).
+
+   Leave the Compare page's AI wording and Ask Unar alone during the run. They make their own (small, per-call
+   capped) requests, which are not in this plan.
+5. **Evidence**, sanitised:
+   - provider and model names, request counts, error codes and the reserved worst-case cost;
+   - the generated summaries, the report themes and the three replies;
+   - never keys, raw provider responses, request IDs or headers.
+6. **Roll back:** set `UNAR_LIVE_AI_ENABLED=false` and restart `api` and `worker`.
 
 **Live dry run (recorded for PR #5).** 404 reviews (benchmark, challenge and legacy) with up to 3 attempts each. The
 worst case is $0.53 without retries and $1.59 if every call retries. Every review fits the per-review ceiling. No

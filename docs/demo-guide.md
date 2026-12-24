@@ -25,7 +25,7 @@ the built-in demo analyser, and every screen labels it "Demo · sample analysis,
 | 3:10 | **Urgent inbox**: open the glass-in-curd-rice review, the peanut-allergy review, the Tamil broken-seal parcel and the Tanglish rider asking for extra money. | "Safety and abuse cases are flagged HIGH in all three languages, each with a one-line English summary." |
 | 3:50 | Open a Tamil review, choose Tamil as the **Reply language** and click **Write a reply**. Point out that it makes no refund promise. | "Reply drafts follow the customer's language, and guardrails block promises the owner never made." |
 | 4:20 | **Weekly reports**: click **Download PDF**. Then, in **Settings**, click **Preview email**. | "The owner gets the same numbers as a weekly report and, once email is set up, a weekly email." |
-| 4:40 | Close on the evaluation tab: HIGH recall of 91% on the benchmark, 77% on held-out reviews and 96% on a frozen 60-case challenge set. Precision is 100% on all three. | "We report the held-out and challenge numbers because the rules were tuned only on the development split. Live-model quality is measured separately, with approved spend." |
+| 4:40 | Close on the evaluation tab: HIGH recall of 93% on the benchmark, 77% on held-out reviews and 96% on a frozen 60-case challenge set. Precision is 100% on all three. | "We report the held-out and challenge numbers because the rules were tuned only on the development split. Live-model quality is measured separately, with approved spend." |
 
 ## If something goes wrong
 
@@ -35,6 +35,20 @@ the built-in demo analyser, and every screen labels it "Demo · sample analysis,
   the current calendar week has no reviews Unar answers for the latest week that does, and says so.
 - **Upload rejected:** check the file is the unmodified sample. It must be UTF-8 with the header
   `review_id,date,platform,rating,review_text`.
+
+## Optional: show that Unar reads claims in context
+
+To show careful reading, upload `samples/unar-live-smoke-30.csv` and open these reviews. Each one was written for
+this check (synthetic).
+
+- **SM-EN-06** "My refund for the cancelled order arrived today": low urgency. A received refund is not a refund
+  demand.
+- **SM-TG-07** "Food la plastic illa, aana rice konjam vegala": no plastic is reported, but the undercooked rice
+  keeps it HIGH.
+- **SM-EN-08** (sesame allergy note ignored): HIGH, and the summary says the instruction was ignored without
+  claiming a reaction.
+- **SM-TG-09** "Saapadu super, aana delivery 80 minutes aachu": the summary keeps both the praise and the
+  80-minute delivery time.
 
 ## What not to claim
 
