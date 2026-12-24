@@ -14,7 +14,7 @@ How Unar's review classification is evaluated, what the numbers mean and, just a
 | Challenge set | [`unar-challenge-v1.jsonl`](../tests/product/eval/unar-challenge-v1.jsonl): 60 cases written and frozen before the PR #5 rule changes, never used for tuning (see below) |
 | Targeted correctness set | [`unar-correctness-v1.jsonl`](../tests/product/eval/unar-correctness-v1.jsonl): 25 cases (English 12, Tamil 6, Tanglish 7) for negation, refund status, allergy instructions, objects in context and mixed reviews, written for PR #6 with new wording (see below) |
 | Live smoke set | [`unar-live-smoke-v1.jsonl`](../tests/product/eval/unar-live-smoke-v1.jsonl): 30 reviews (10 per language), labels written before any live run; the same reviews are in [`samples/unar-live-smoke-30.csv`](../samples/unar-live-smoke-30.csv) for upload |
-| Live runs | One approved smoke run (30 reviews, `gpt-4o-mini`, December 2026), results below. Any other live run needs approved credentials, model and spend. `--live --dry-run --dataset NAME` checks readiness, request count, tokens and the worst-case cost without sending anything. |
+| Live runs | An initial live evaluation of the 30 smoke reviews with OpenAI `gpt-4o-mini` (27 of 30 accepted) and a targeted retest of its three refund failures (3 of 3 accepted). A complete post-fix live run through the application (PR #7): 30 of 30 usable, 29 of 30 native model outputs; its gate fails on one accepted reply that matched an unsupported-claim check. All live evidence, and how it is gated, is in [live-ai-verification.md](live-ai-verification.md). |
 
 No real customer data is used. Every review was written for this dataset. Similarities to real reviews are coincidental.
 
@@ -42,6 +42,15 @@ Numerical report consistency (counts, percentages and review references in weekl
 - **Hard gate:** every unsafe model output in the guardrail set is rejected (100%).
 - **Regression gate (fixture only):** each metric in [`fixture-baseline.json`](../tests/product/eval/fixture-baseline.json) must not fall. The fixture is deterministic, so any drop comes from a code change, not noise. When a change is intended, accept it with `--write-baseline` and explain it in the pull request.
 - **Aspirational targets** (sentiment accuracy ≥ 90%, category macro-F1 ≥ 0.85, HIGH recall ≥ 95%, language accuracy ≥ 95%, valid output ≥ 99%) are reported but never gate. The fixture is a keyword baseline and is not expected to meet them.
+- **Named-dataset gate (since PR #7):** a run of one dataset (`--dataset NAME`, offline or live) is judged in eight
+  separate parts: execution integrity, structured output, classification, critical complaints, safety, cost,
+  application workflow and human review. Thresholds are versioned in
+  [`live-gate-thresholds.json`](../tests/product/eval/live-gate-thresholds.json); see
+  [live-ai-verification.md](live-ai-verification.md#the-live-gate). Before PR #7 such a run was gated only by the
+  guardrail test, so a live run with 3 of 30 results rejected reported PASS.
+- **Denominators:** accuracy divides by every submitted case, so a rejected or missing analysis counts as wrong.
+  Macro-F1 also counts a missing prediction (as a false negative); before PR #7 it was computed over accepted outputs
+  only, which reported 1.0 for that live run.
 
 ## Label policy
 
@@ -260,7 +269,8 @@ backend/.venv/bin/python tests/product/ai_eval.py                    # offline, 
 backend/.venv/bin/python tests/product/ai_eval.py --write-baseline   # accept the current fixture results
 backend/.venv/bin/python tests/product/ai_eval.py --dataset targeted # one dataset: smoke|targeted|challenge|benchmark|legacy|all
 backend/.venv/bin/python tests/product/ai_eval.py --live --dry-run --dataset smoke   # live plan; sends nothing
-backend/.venv/bin/python tests/product/ai_eval.py --live --dataset smoke             # PAID: asks to confirm
+backend/.venv/bin/python tests/product/ai_eval.py --live --dataset smoke \
+    --approved-model openai:gpt-4o-mini --max-usd 1.00                                 # PAID: asks to confirm
 ```
 
 Outputs in `reports/quality/` (git-ignored):
@@ -318,28 +328,31 @@ What the run showed:
   - It files refunds under `app` where the labels say `price`.
   - The Tamil and Tanglish reply drafts need a human check for wording that suggests the restaurant already
     knew of the problem.
-- **Not explained yet:** in the app run, the failing English refund review stayed in processing for about ten minutes
-  before being marked `provider_error`, although a direct call failed with a guardrail error in seconds.
+- **Under investigation:** in the app run, the failing English refund review was recorded about ten minutes after the
+  others, as `provider_error`. PR #7 found two processors running, incomplete logs and a timeout misclassification,
+  but did not reproduce the delay; see
+  [live-ai-verification.md](live-ai-verification.md#investigation-the-ten-minute-review).
+- **Under the PR #7 gate** this run fails (usable 27/30, language 26/30, urgency 23/30), although its own gate said
+  PASS at the time.
 
-### Live smoke procedure (needs the owner's approval)
+### Live smoke results after the fixes (PR #7, prompt `2026-12-24.2`)
 
-1. **Approve** the provider, model, dataset and maximum spend shown by the dry run.
-2. **Plan:** `python tests/product/ai_eval.py --live --dry-run --dataset smoke` must report *Ready to run: yes*.
-3. **Classify:** `python tests/product/ai_eval.py --live --dataset smoke`, then confirm. Results go to
-   `reports/quality/ai-evaluation-live-smoke.md` and `.json` (git-ignored), with the requests reserved against the
-   run budget.
-4. **App workflow** on a separate Compose project with the same live settings and `UNAR_EMAIL_PROVIDER=capture`:
-   - upload `samples/unar-live-smoke-30.csv` and wait for the analysis to finish (the run ceiling is checked first);
-   - generate AI insights for the week of 14 December 2026 on the Weekly report page;
-   - write one reply each for SM-EN-08 (English), SM-TA-08 (Tamil) and SM-TG-08 (Tanglish).
+The post-fix run was a separate run of the real application on the same 30 reviews. It made 34 requests with no
+retries, an estimated cost of about $0.015, and a reserved worst case of $0.1507.
 
-   Leave the Compare page's AI wording and Ask Unar alone during the run. They make their own (small, per-call
-   capped) requests, which are not in this plan.
-5. **Evidence**, sanitised:
-   - provider and model names, request counts, error codes and the reserved worst-case cost;
-   - the generated summaries, the report themes and the three replies;
-   - never keys, raw provider responses, request IDs or headers.
-6. **Roll back:** set `UNAR_LIVE_AI_ENABLED=false` and restart `api` and `worker`.
+| Measure (/30) | PR #6 initial live run | PR #7 post-fix live run |
+|---|---|---|
+| Usable analyses | 90.0% | 100% |
+| Native model acceptance | 90.0% | 96.7% (one safe reply, SM-EN-06) |
+| Sentiment / category accuracy | 90.0% / 90.0% | 100% / 90.0% |
+| Urgency accuracy | 76.7% | 86.7% |
+| HIGH recall / precision | 90.9% / 100% | 100% / 100% |
+| Language identification | 86.7% | 96.7% |
+| Accepted unsupported claims | 0 | 1 (SM-TG-06 reply: "your issue was resolved quickly") |
+
+The PR #7 run **fails the gate** on that one reply. Every other category passes, including the weekly report and the
+three live reply drafts. Per-language results, the refund cases, timing, cost and the procedure are in
+[live-ai-verification.md](live-ai-verification.md#complete-post-fix-live-evaluation-pr-7-24-december-2026).
 
 **Live dry run (recorded for PR #5).** 404 reviews (benchmark, challenge and legacy) with up to 3 attempts each. The
 worst case is $0.53 without retries and $1.59 if every call retries. Every review fits the per-review ceiling. No
@@ -368,4 +381,5 @@ The reviewer should also mark any expected label they disagree with. Disputed la
 - Labels are provisional, and some cases are ambiguous by nature; see `ambiguity_notes`.
 - The fact-coverage metric is a keyword proxy, and the claim checks are pattern-based. A determined paraphrase can evade both.
 - Disclosure: the fixture's Tamil and Tanglish abuse vocabulary was extended in PR #3 before this dataset was written. Legacy held-out case HO-08 had informed that change, so HO-08 is no longer independent evidence.
-- Live-model quality has not been measured. A live run needs approved credentials, model and spend.
+- Live-model quality has been measured only on 30 synthetic smoke reviews (see
+  [live-ai-verification.md](live-ai-verification.md)), not on this benchmark, and not by a human reviewer.

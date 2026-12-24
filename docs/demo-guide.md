@@ -52,7 +52,8 @@ this check (synthetic).
 
 ## What not to claim
 
-- The demo analyser is a rule set, not a language model. Live AI is supported but disabled by default, and its
-  quality has not been measured on this benchmark.
+- The demo analyser is a rule set, not a language model. Live AI is supported but disabled by default. It has been
+  checked only on 30 synthetic reviews ([live AI verification](live-ai-verification.md)), not on the benchmark and
+  not by a human reviewer.
 - All reviews in the demo and the evaluation sets are synthetic. Labels are provisional until an independent
   bilingual reviewer checks them.
