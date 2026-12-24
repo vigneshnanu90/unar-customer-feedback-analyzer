@@ -30,25 +30,38 @@ Usage (repo root):
   ... ai_eval.py --write-baseline                                           # accept current fixture results
   ... ai_eval.py --dataset targeted                                         # one dataset, offline
   ... ai_eval.py --live --dry-run --dataset smoke  # live PLAN only: configuration, calls, tokens, worst-case cost
-  ... ai_eval.py --live --dataset smoke [--yes]    # PAID, only after the owner approves credentials, model, spend
+  ... ai_eval.py --live --dataset smoke --approved-model openai:gpt-4o-mini --max-usd 1.00 [--yes]
+                                                   # PAID, only after the owner approves provider, model and spend
+  ... ai_eval.py --retrospective reports/quality/live/<run>   # re-gate a recorded run (no requests)
 Datasets: smoke | targeted | challenge | benchmark | legacy | all. A live run must name one; offline defaults to all.
 Exit code 1 when a hard gate fails or a fixture metric regresses below tests/product/eval/fixture-baseline.json.
+A named-dataset or live run is judged by the eight-part gate in eval_gate.py (thresholds in
+tests/product/eval/live-gate-thresholds.json); exit code 1 when it fails. Live runs write a new timestamped folder
+under reports/quality/live/ and never overwrite an earlier run.
 Aspirational quality targets are reported, never gating (the fixture is not expected to meet them).
 """
 
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import re
+import subprocess
 import sys
 import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import eval_gate as gate  # noqa: E402
 
 from app.ai.classify import classify_batch, prompt_inputs  # noqa: E402
 from app.ai.guards import GuardrailViolation, check_review_analysis  # noqa: E402
@@ -63,12 +76,14 @@ from app.ai.prompts import (  # noqa: E402
 )
 from app.ai.providers import (  # noqa: E402
     CostBudget,
+    Provider,
     fixture_provider,
     get_provider,
     live_gate_problems,
     worst_case_cost_usd,
     worst_case_input_tokens,
 )
+from app.ai.runtime import Outcome  # noqa: E402
 from app.ai.schemas import InsightItem, ReplyDraftOutput, ReviewAnalysis, ReviewInput, WeeklyInsights  # noqa: E402
 from app.config import Settings, get_settings  # noqa: E402
 
@@ -239,7 +254,7 @@ def cases_for(name: str) -> list[Case]:
 
 # --- metrics ---------------------------------------------------------------------------------------------------
 
-def macro_f1(pairs: list[tuple[str, str]], labels: list[str]) -> float:
+def macro_f1(pairs: list[tuple[str, str | None]], labels: list[str]) -> float:
     scores = []
     for label in labels:
         tp = sum(1 for e, a in pairs if e == label and a == label)
@@ -307,6 +322,9 @@ def score(cases: list[Case], outputs: list[ReviewAnalysis | None], errors: list[
     valid = [(c, o) for c, o in zip(cases, outputs, strict=True) if o is not None]
     pairs = {k: [(getattr(c, k), getattr(o, k)) for c, o in valid] for k in ("sentiment", "category", "urgency",
                                                                               "language")}
+    # Macro-F1 over every submitted case: a missing prediction is a false negative for its expected label.
+    all_pairs = {k: [(getattr(c, k), getattr(o, k) if o is not None else None)
+                     for c, o in zip(cases, outputs, strict=True)] for k in ("sentiment", "category")}
     high_tp = sum(1 for c, o in valid if c.urgency == "high" and o.urgency == "high")
     high_fp = sum(1 for c, o in valid if c.urgency != "high" and o.urgency == "high")
     high_expected = sum(1 for c in cases if c.urgency == "high")
@@ -324,8 +342,8 @@ def score(cases: list[Case], outputs: list[ReviewAnalysis | None], errors: list[
         "invalid_output_rate": 1 - len(valid) / n if n else 0.0,
         "guardrail_rejection_rate": sum(1 for e in errors if e == "guardrail") / n if n else 0.0,
         "errors": dict(Counter(e for e in errors if e)),
-        "sentiment_accuracy": acc("sentiment"), "sentiment_macro_f1": macro_f1(pairs["sentiment"], SENTIMENTS),
-        "category_accuracy": acc("category"), "category_macro_f1": macro_f1(pairs["category"], CATEGORIES),
+        "sentiment_accuracy": acc("sentiment"), "sentiment_macro_f1": macro_f1(all_pairs["sentiment"], SENTIMENTS),
+        "category_accuracy": acc("category"), "category_macro_f1": macro_f1(all_pairs["category"], CATEGORIES),
         "urgency_accuracy": acc("urgency"),
         "language_accuracy": acc("language"),
         "high_expected": high_expected, "high_true_positive": high_tp, "high_false_positive": high_fp,
@@ -405,30 +423,102 @@ def workflow_plan(cases: list[Case], settings: Settings) -> dict:
             "replies_worst_usd": sum(replies)}
 
 
-def run_pipeline(cases: list[Case], live: bool, dataset: str = "all"
-                 ) -> tuple[list[ReviewAnalysis | None], list[str | None], str, float]:
-    settings = get_settings() if live else Settings(UNAR_AI_BACKOFF_SECONDS=0, UNAR_AI_TIMEOUT_SECONDS=5)
+@dataclass
+class Run:
+    """One pipeline run with provenance: which provider ran, every outcome, and the run budget it used."""
+
+    cases: list[Case]
+    outcomes: list[Outcome[ReviewAnalysis]]
+    provider: Provider
+    settings: Settings
+    worst: float
+    budget: CostBudget | None
+    seconds: float
+    plan: dict | None = None
+
+
+def approved_model(argv: list[str]) -> tuple[str, str] | None:
+    """`--approved-model PROVIDER:MODEL`: the provider and model the owner approved for a live run."""
+    for i, arg in enumerate(argv):
+        value = argv[i + 1] if arg == "--approved-model" and i + 1 < len(argv) else (
+            arg.split("=", 1)[1] if arg.startswith("--approved-model=") else None)
+        if value is not None:
+            provider, _, model = value.partition(":")
+            if not provider or not model:
+                raise SystemExit("--approved-model needs PROVIDER:MODEL, e.g. openai:gpt-4o-mini")
+            return provider, model
+    return None
+
+
+def max_usd(argv: list[str]) -> float | None:
+    """`--max-usd X`: the owner's spend approval for this run; the run budget is the lower of it and the ceiling."""
+    for i, arg in enumerate(argv):
+        value = argv[i + 1] if arg == "--max-usd" and i + 1 < len(argv) else (
+            arg.split("=", 1)[1] if arg.startswith("--max-usd=") else None)
+        if value is not None:
+            try:
+                amount = float(value)
+            except ValueError as exc:
+                raise SystemExit("--max-usd needs a number of US dollars") from exc
+            if amount <= 0:
+                raise SystemExit("--max-usd must be positive")
+            return amount
+    return None
+
+
+def run_cases(cases: list[Case], live: bool, dataset: str = "all", *, approved: tuple[str, str] | None = None,
+              spend_cap: float | None = None, settings: Settings | None = None) -> Run:
+    settings = settings or (get_settings() if live else Settings(UNAR_AI_BACKOFF_SECONDS=0,
+                                                                 UNAR_AI_TIMEOUT_SECONDS=5))
     items = items_for(cases)
-    worst = 0.0
-    budget = None
+    worst, budget, plan = 0.0, None, None
     if live:
         plan = live_plan(cases, dataset, settings)
-        if not plan["ready"]:
-            raise SystemExit("Live run refused before any request: " + "; ".join(plan["problems"]))
+        refusals = list(plan["problems"])
+        if approved is None:
+            refusals.append("no approved provider and model: pass --approved-model PROVIDER:MODEL")
+        elif (plan["provider"], plan["model"]) != approved:
+            refusals.append(f"configured {plan['provider']}:{plan['model'] or '(blank)'} is not the approved "
+                            f"{approved[0]}:{approved[1]}")
+        limit = min(settings.ai_max_run_cost_usd, spend_cap) if spend_cap else settings.ai_max_run_cost_usd
+        if plan["worst_case_usd"] > limit:
+            refusals.append(f"worst case ${plan['worst_case_usd']:.4f} exceeds the approved ${limit:.4f}")
+        if refusals:
+            raise SystemExit("Live run refused before any request: " + "; ".join(refusals))
         worst = plan["worst_case_usd"]
-        budget = CostBudget(settings.ai_max_run_cost_usd)
+        budget = CostBudget(limit)
         provider = get_provider(settings, budget=budget)
+        if provider.mode != "live":
+            raise SystemExit("Live run refused before any request: the configured provider is not live")
         print(f"{provider.name}: dataset {dataset}, {len(items)} reviews, up to {plan['max_requests']} requests, "
-              f"worst case ${worst:.4f} (run ceiling ${settings.ai_max_run_cost_usd:.4f})")
+              f"worst case ${worst:.4f} (run budget ${limit:.4f})")
         if "--yes" not in sys.argv and input("Proceed with PAID calls? [y/N] ").strip().lower() != "y":
             raise SystemExit("cancelled")
     else:
         provider = fixture_provider()
+    started = time.perf_counter()
     outcomes = classify_batch(items, provider, settings)
+    seconds = time.perf_counter() - started
     if budget is not None:
         print(f"run budget: {budget.attempts} requests reserved ${budget.reserved_usd:.4f} (worst case); "
               f"{budget.refused} refused by the ceiling")
-    return [o.value for o in outcomes], [o.error for o in outcomes], provider.name, worst
+    return Run(cases, outcomes, provider, settings, worst, budget, seconds, plan)
+
+
+def run_pipeline(cases: list[Case], live: bool, dataset: str = "all"
+                 ) -> tuple[list[ReviewAnalysis | None], list[str | None], str, float]:
+    run = run_cases(cases, live, dataset, approved=approved_model(sys.argv), spend_cap=max_usd(sys.argv))
+    return [o.value for o in run.outcomes], [o.error for o in run.outcomes], run.provider.name, run.worst
+
+
+def case_results(run: Run) -> list[gate.CaseResult]:
+    """Outcomes as gate results. Offline, the fixture is the provider under test, so its output counts as model
+    output; live, an output from a non-live provider would be a fixture substitution."""
+    substituted = run.provider.mode != "live" and run.budget is not None
+    return [gate.CaseResult(c.case_id, gate.kind_for(o.value, o.error, fixture=substituted,
+                                                     reply_replaced=bool(o.value and o.value.reply_replaced)),
+                            o.value, o.error, o.attempts, o.elapsed_seconds)
+            for c, o in zip(run.cases, run.outcomes, strict=True)]
 
 
 def guardrail_block_rate() -> tuple[float, list[str]]:
@@ -455,7 +545,8 @@ def pct(x: float) -> str:
     return f"{x:.1%}"
 
 
-def write_reviewer_sheet(path: Path, cases: list[Case], outputs: list[ReviewAnalysis | None], provider: str) -> None:
+def write_reviewer_sheet(path: Path, cases: list[Case], outputs: list[Any], provider: str,
+                         kinds: list[str] | None = None) -> None:
     """UTF-8 BOM CSV for bilingual human review (opens correctly in Excel). Criteria columns are left blank."""
     criteria = ["meaning_preserved", "important_complaint_preserved", "correct_english", "no_invented_details",
                 "reply_appropriate", "urgency_correct", "label_agrees_with_reviewer", "reviewer_notes"]
@@ -464,14 +555,14 @@ def write_reviewer_sheet(path: Path, cases: list[Case], outputs: list[ReviewAnal
         w.writerow(["case_id", "split", "language", "review_text", "rating", "expected_sentiment",
                     "expected_category", "expected_urgency", "required_facts", "ambiguity_notes", "provider",
                     "model_sentiment", "model_category", "model_urgency", "model_language", "model_summary",
-                    "model_suggested_reply", *criteria])
-        for c, o in zip(cases, outputs, strict=True):
+                    "model_suggested_reply", *(["result_kind"] if kinds else []), *criteria])
+        for i, (c, o) in enumerate(zip(cases, outputs, strict=True)):
             safe_text = ("'" + c.text) if c.text[:1] in "=+-@" else c.text
             w.writerow([c.case_id, c.split, c.language, safe_text, c.rating, c.sentiment, c.category, c.urgency,
                         "; ".join(f["fact"] for f in c.facts), c.note or "", provider,
                         *(("", "", "", "", "(no valid output)", "") if o is None else
                           (o.sentiment, o.category, o.urgency, o.language, o.summary, o.suggested_reply)),
-                        *[""] * len(criteria)])
+                        *([kinds[i]] if kinds else []), *[""] * len(criteria)])
 
 
 def live_dry_run(dataset: str) -> int:
@@ -498,19 +589,21 @@ def live_dry_run(dataset: str) -> int:
         "- Ready to run: " + ("**yes**" if plan["ready"] else "**no** — " + "; ".join(plan["problems"])) + ".",
     ]
     if flow:
-        # Stage B classifies the same reviews twice: once here, once when the CSV is uploaded to the app.
-        total = 2 * plan["worst_case_usd"] + flow["report_worst_usd"] + flow["replies_worst_usd"]
-        requests = 2 * plan["max_requests"] + flow["report_requests"] + flow["reply_requests"]
+        # Stage B runs the application once and scores its stored results: the reviews are classified once.
+        total = plan["worst_case_usd"] + flow["report_worst_usd"] + flow["replies_worst_usd"]
+        requests = plan["max_requests"] + flow["report_requests"] + flow["reply_requests"]
+        flow.update(total_requests=requests, total_worst_usd=total)
         lines += [
-            f"- Stage B app workflow on top: the same {plan['reviews']} reviews uploaded and classified again "
-            f"(worst case ${plan['worst_case_usd']:.4f}); one weekly report, at most {flow['report_requests']} "
+            f"- Stage B application workflow (scored from the application's stored results, so the reviews are "
+            f"classified once): classification as above; one weekly report, at most {flow['report_requests']} "
             f"requests, worst case ${flow['report_worst_usd']:.4f} (report ceiling "
             f"${flow['report_ceiling_usd']:.4f}); three reply drafts (English, Tamil, Tanglish), at most "
             f"{flow['reply_requests']} requests, worst case ${flow['replies_worst_usd']:.4f}.",
             f"- Stage B in total: at most {requests} requests, worst case ${total:.4f}.",
         ]
-    lines += ["", "Nothing was sent. A real run needs `--live --dataset NAME` without `--dry-run`, and asks for "
-              "confirmation unless `--yes`."]
+    lines += ["", "Nothing was sent. A real run needs `--live --dataset NAME --approved-model PROVIDER:MODEL "
+              "--max-usd X` without `--dry-run`, and asks for confirmation unless `--yes`. The application "
+              "workflow is run with tests/product/live_workflow.py against an isolated stack."]
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     out = OUT_DIR / "ai-evaluation-live-dry-run.md"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -521,51 +614,194 @@ def live_dry_run(dataset: str) -> int:
     return 0 if plan["ready"] else 2
 
 
+def dataset_fingerprint(dataset: str, cases: list[Case]) -> dict:
+    """SHA-256 of the dataset file (or, for the inline legacy cases and combined sets, of the cases themselves)."""
+    files = {"smoke": SMOKE, "targeted": TARGETED, "challenge": CHALLENGE, "benchmark": DATASET}
+    if dataset in files:
+        return {"file": files[dataset].relative_to(ROOT).as_posix(),
+                "sha256": hashlib.sha256(files[dataset].read_bytes()).hexdigest()}
+    blob = json.dumps([c.__dict__ for c in cases], sort_keys=True, ensure_ascii=False).encode()
+    return {"file": None, "sha256": hashlib.sha256(blob).hexdigest()}
+
+
+def source_state() -> dict:
+    """Source revision, whether the tree had changes, and a fingerprint of those changes. Never includes paths."""
+    def git(*args: str) -> str:
+        try:
+            return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=True,
+                                  encoding="utf-8").stdout
+        except (OSError, subprocess.CalledProcessError):
+            return ""
+
+    diff = git("diff", "HEAD", "--", "backend/app", "tests/product")
+    untracked = git("ls-files", "--others", "--exclude-standard", "--", "backend/app", "tests/product").split()
+    digest = hashlib.sha256(diff.encode())
+    for name in sorted(untracked):
+        digest.update(name.encode() + b"\0" + (ROOT / name).read_bytes())
+    dirty = bool(diff or untracked)
+    return {"revision": git("rev-parse", "HEAD").strip() or None, "uncommitted_changes": dirty,
+            "uncommitted_fingerprint": digest.hexdigest() if dirty else None}
+
+
+def estimated_cost(run: Run) -> float | None:
+    """Rough estimate of what was spent: about 4 characters per token for every prompt sent (each attempt) and for
+    each accepted output. Not provider-reported usage and not an invoice."""
+    s = run.settings
+    if not (s.ai_input_usd_per_mtok and s.ai_output_usd_per_mtok):
+        return None
+    prompts = [classify_prompt.invoke(prompt_inputs(i)).to_string() for i in items_for(run.cases)]
+    tokens_in = sum(len(p) / 4 * max(1, o.attempts) for p, o in zip(prompts, run.outcomes, strict=True))
+    tokens_out = sum(len(o.value.model_dump_json()) / 4 for o in run.outcomes if o.value is not None)
+    return (tokens_in * s.ai_input_usd_per_mtok + tokens_out * s.ai_output_usd_per_mtok) / 1_000_000
+
+
+def run_metadata(run: Run, dataset: str, results: list[gate.CaseResult], verdict: dict, thresholds: dict) -> dict:
+    model = {"openai": run.settings.openai_model, "gemini": run.settings.gemini_model}.get(run.settings.ai_provider)
+    attempts = sum(r.attempts for r in results)
+    usable = sum(1 for r in results if r.kind in gate.USABLE)
+    return {
+        "executed_at": datetime.now(UTC).isoformat(timespec="seconds"), "source": source_state(),
+        "prompt_version": PROMPT_VERSION, "provider": run.settings.ai_provider if run.budget else "fixture",
+        "model": model if run.budget else None, "provider_name": run.provider.name, "mode": run.provider.mode,
+        "dataset": dataset, "dataset_fingerprint": dataset_fingerprint(dataset, run.cases), "cases": len(run.cases),
+        "attempts": attempts, "retries": sum(max(0, r.attempts - 1) for r in results),
+        "successful_calls": usable, "unsuccessful_calls": attempts - usable,
+        "safe_reply_fallbacks": sum(1 for r in results if r.kind == gate.SAFE_REPLY_KIND),
+        "result_kinds": dict(Counter(r.kind for r in results)), "duration_seconds": round(run.seconds, 2),
+        "settings": {"max_retries": run.settings.ai_max_retries, "timeout_seconds": run.settings.ai_timeout_seconds,
+                     "max_output_tokens": run.settings.ai_max_output_tokens,
+                     "input_usd_per_mtok": run.settings.ai_input_usd_per_mtok,
+                     "output_usd_per_mtok": run.settings.ai_output_usd_per_mtok},
+        "token_usage_reported": None,
+        "token_usage_note": "not captured by this runner; the provider's usage page has the billed tokens",
+        "estimated_cost_usd": estimated_cost(run) if run.budget else 0.0,
+        "reserved_worst_case_usd": run.budget.reserved_usd if run.budget else 0.0,
+        "run_budget_usd": run.budget.limit_usd if run.budget else None,
+        "requests_refused_by_ceiling": run.budget.refused if run.budget else 0,
+        "thresholds": thresholds, "gate": verdict,
+    }
+
+
 def subset_report(dataset: str, live: bool) -> int:
-    """Scores of one dataset (or a live run of any dataset): hard gates only, no baseline regression gate."""
+    """One dataset (or a live run of any dataset), judged by the eight-part gate in eval_gate.py."""
     cases = cases_for(dataset)
-    outputs, errors, provider_name, worst = run_pipeline(cases, live, dataset)
+    run = run_cases(cases, live, dataset, approved=approved_model(sys.argv), spend_cap=max_usd(sys.argv))
+    outputs, errors = [o.value for o in run.outcomes], [o.error for o in run.outcomes]
     s = score(cases, outputs, errors)
     by_lang = {lang: score([c for c in cases if c.language == lang],
                            [o for c, o in zip(cases, outputs, strict=True) if c.language == lang],
                            [e for c, e in zip(cases, errors, strict=True) if c.language == lang])
                for lang in LANGUAGES if any(c.language == lang for c in cases)}
     block_rate, _ = guardrail_block_rate()
-    failures = [] if block_rate >= HARD_GATES["guardrail_block_rate"] else [f"guardrail_block_rate {block_rate:.3f}"]
-    lines = [f"# Unar AI evaluation — `{provider_name}`, dataset `{dataset}`", "",
+    results = case_results(run)
+    thresholds = gate.load_thresholds()
+    metrics = gate.compute_metrics(cases, results, claim_failures)
+    model = {"openai": run.settings.openai_model, "gemini": run.settings.gemini_model}.get(run.settings.ai_provider)
+    cost = ({"reserved_usd": run.budget.reserved_usd, "ceiling_usd": run.budget.limit_usd,
+             "refused": run.budget.refused} if run.budget else None)
+    verdict = gate.evaluate(metrics, thresholds, live=live, provider=run.settings.ai_provider if live else None,
+                            model=model if live else None, approved=approved_model(sys.argv),
+                            guardrail_block_rate=block_rate, cost=cost)
+    kinds = {r.case_id: r for r in results}
+    lines = [f"# Unar AI evaluation — `{run.provider.name}`, dataset `{dataset}`", "",
              "> Labels are provisional (developer-written under docs/ai-evaluation.md, not yet reviewed).", "",
-             "| Language | n | Valid | Sentiment | Category | Urgency | HIGH recall | HIGH precision | Language "
+             *gate.render(verdict, metrics), "",
+             "## By language (end-to-end: a missing or rejected analysis counts as wrong)", "",
+             "| Language | n | Usable | Sentiment | Category | Urgency | HIGH recall | HIGH precision | Language "
              "| Fact proxy |",
              "|---|---|---|---|---|---|---|---|---|---|",
              *[f"| {k} | {v['n']} | {pct(v['valid_output_rate'])} | {pct(v['sentiment_accuracy'])} | "
-               f"{pct(v['category_accuracy'])} | {pct(v['urgency_accuracy'])} | {pct(v['high_recall'])} | "
-               f"{pct(v['high_precision'])} | {pct(v['language_accuracy'])} | {pct(v['fact_coverage_proxy'])} |"
+               f"{pct(v['category_accuracy'])} | {pct(v['urgency_accuracy'])} | "
+               f"{pct(v['high_recall']) if v['high_expected'] else 'n/a'} | "
+               f"{pct(v['high_precision']) if v['high_true_positive'] + v['high_false_positive'] else 'n/a'} | "
+               f"{pct(v['language_accuracy'])} | {pct(v['fact_coverage_proxy'])} |"
                for k, v in [*by_lang.items(), ("**All**", s)]],
-             "", f"Errors: {s['errors'] or 'none'}. "
-             f"HIGH false negatives: {', '.join(s['high_false_negatives']) or 'none'}.",
-             f"Unsupported-claim failures: {s['claim_failure_cases'] or 'none'}.",
-             "", "| Case | Expected | Got | Summary |", "|---|---|---|---|",
+             "", "## Cases", "", "| Case | Expected | Got | Result | Attempts | Summary |", "|---|---|---|---|---|---|",
              *[f"| {c.case_id} | {c.sentiment}/{c.category}/{c.urgency} | "
-               + (f"{o.sentiment}/{o.category}/{o.urgency} | {o.summary} |" if o else f"invalid ({e}) | |")
-               for c, o, e in zip(cases, outputs, errors, strict=True)],
-             "", "Gate: " + ("**PASS** (hard gates)" if not failures else "**FAIL** — " + "; ".join(failures))]
+               + (f"{o.sentiment}/{o.category}/{o.urgency} | " if o else "— | ")
+               + f"{kinds[c.case_id].kind}{f' ({e})' if e else ''} | {kinds[c.case_id].attempts} | "
+               + (f"{o.summary} |" if o else " |")
+               for c, o, e in zip(cases, outputs, errors, strict=True)]]
     if live:
-        lines.insert(2, f"> Live provider; worst-case budget ${worst:.4f}.")
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    suffix = ("-live" if live else "") + f"-{dataset}"
-    out = OUT_DIR / f"ai-evaluation{suffix}.md"
+        lines.insert(2, f"> Live provider `{run.provider.name}`; worst-case plan ${run.worst:.4f}; reserved "
+                        f"${run.budget.reserved_usd:.4f} of a ${run.budget.limit_usd:.4f} run budget (a reservation, "
+                        f"not an invoice).")
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        out_dir = OUT_DIR / "live" / f"{stamp}-{re.sub(r'[^A-Za-z0-9.-]+', '-', model or 'model')}-{dataset}"
+        out_dir.mkdir(parents=True, exist_ok=False)  # never reuse an earlier run's folder
+        out, out_json = out_dir / "evaluation.md", out_dir / "evaluation.json"
+        write_reviewer_sheet(out_dir / "reviewer-sheet.csv", cases, outputs, run.provider.name,
+                             kinds=[kinds[c.case_id].kind for c in cases])
+        (out_dir / "run-metadata.json").write_text(json.dumps(run_metadata(run, dataset, results, verdict,
+                                                                           thresholds), indent=2) + "\n",
+                                                   encoding="utf-8")
+    else:
+        OUT_DIR.mkdir(parents=True, exist_ok=True)
+        out, out_json = OUT_DIR / f"ai-evaluation-{dataset}.md", OUT_DIR / f"ai-evaluation-{dataset}.json"
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     public = {k: v for k, v in s.items() if not k.startswith("_")}
-    (OUT_DIR / f"ai-evaluation{suffix}.json").write_text(json.dumps(
-        {"provider": provider_name, "dataset": dataset, "overall": public,
+    out_json.write_text(json.dumps(
+        {"provider": run.provider.name, "dataset": dataset, "gate": verdict, "metrics": metrics.as_dict(),
+         "overall": public,
          "by_language": {k: {kk: vv for kk, vv in v.items() if not kk.startswith("_")} for k, v in by_lang.items()}},
         indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"wrote {shown(out)}")
-    print("  " + ", ".join(f"{k}={public[k]:.3f}" for k in ("valid_output_rate", "sentiment_accuracy",
-                                                            "category_accuracy", "urgency_accuracy", "high_recall",
-                                                            "high_precision", "language_accuracy")))
-    print("  GATE " + ("PASS" if not failures else "FAIL: " + "; ".join(failures)))
-    return 1 if failures else 0
+    print(f"  usable {metrics.usable.correct}/{metrics.submitted} (native {metrics.native.correct}, safe reply "
+          f"{len(metrics.safe_reply_ids)}); " + ", ".join(
+              f"{k}={v.value:.3f}" for k, v in metrics.end_to_end.items() if v.value is not None))
+    print(f"  GATE {verdict['overall']}: {verdict['headline']}")
+    return 1 if verdict["overall"] == gate.FAIL else 0
+
+
+def retrospective(run_dir: Path) -> int:
+    """Re-judge a recorded run (evaluation .md with its per-case table, plus its .json) under the current gate,
+    without any request. Writes retrospective-<thresholds version>.md beside the run and changes nothing else."""
+    md = next((p for p in sorted(run_dir.glob("ai-evaluation-live-*.md")) if "dry-run" not in p.name),
+              run_dir / "evaluation.md")
+    js = md.with_suffix(".json")
+    recorded = json.loads(js.read_text(encoding="utf-8"))
+    dataset = recorded.get("dataset", "smoke")
+    cases = {c.case_id: c for c in cases_for(dataset)}
+    results = []
+    row = re.compile(r"^\| (\S+) \| ([a-z_]+)/([a-z_]+)/([a-z]+) \| (.+?) \| ?(.*?) ?\|$")
+    for line in md.read_text(encoding="utf-8").splitlines():
+        m = row.match(line)
+        if not m or m.group(1) not in cases:
+            continue
+        cid, got, summary = m.group(1), m.group(5), m.group(6)
+        if got.startswith("invalid"):
+            error = re.search(r"\((\w+)\)", got)
+            err = error.group(1) if error else None
+            results.append(gate.CaseResult(cid, gate.kind_for(None, err), None, err))
+            continue
+        sentiment, category, urgency = got.split("/")
+        # The recorded table has no per-case language; it is filled in from the aggregate below.
+        out = SimpleNamespace(sentiment=sentiment, category=category, urgency=urgency,
+                              language=cases[cid].language, summary=summary, suggested_reply="(not recorded)")
+        results.append(gate.CaseResult(cid, gate.MODEL, out))
+    metrics = gate.compute_metrics(list(cases.values()), results)
+    overall = recorded["overall"]
+    language_hits = round(overall["language_accuracy"] * overall["n"])
+    metrics.end_to_end["language"] = gate.Ratio(language_hits, metrics.submitted)
+    metrics.conditional["language"] = gate.Ratio(language_hits, metrics.usable.correct)
+    metrics.macro_f1_end_to_end["language"] = metrics.macro_f1_conditional["language"] = None
+    reserved = re.search(r"worst-case budget \$([0-9]+\.[0-9]+)", md.read_text(encoding="utf-8"))
+    provider, _, model = recorded["provider"].partition(":")
+    verdict = gate.evaluate(metrics, gate.load_thresholds(), live=True, provider=provider, model=model,
+                            approved=(provider, model), guardrail_block_rate=None,
+                            cost={"reserved_usd": float(reserved.group(1)), "ceiling_usd": 1.0, "refused": 0}
+                            if reserved else None)
+    lines = [f"# Retrospective gate: `{recorded['provider']}`, dataset `{dataset}` ({md.name})", "",
+             "> Re-judged from the recorded report under the current gate. No request was sent. The recorded report "
+             "is unchanged. Language accuracy comes from its aggregate (26/30 shape); per-case language, the "
+             "guardrail test result and reply texts were not recorded, so those checks are NOT_RUN. Per-case attempts "
+             "were not recorded either (the run's console reported 36 requests for 30 reviews), so the retry count "
+             "below reads 0. The cost check uses the recorded worst-case plan against the $1.00 run ceiling.", "",
+             *gate.render(verdict, metrics)]
+    out = run_dir / f"retrospective-{verdict['thresholds_version']}.md"
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"wrote {shown(out)}\n  GATE {verdict['overall']}: {verdict['headline']}")
+    return 0
 
 
 def main() -> int:
@@ -573,6 +809,11 @@ def main() -> int:
     dataset = selected_dataset(sys.argv)
     if live and dataset is None:
         raise SystemExit("A live run must name its dataset: --dataset " + "|".join(DATASET_NAMES))
+    if "--retrospective" in sys.argv:
+        i = sys.argv.index("--retrospective")
+        if i + 1 >= len(sys.argv):
+            raise SystemExit("--retrospective needs a run folder")
+        return retrospective(Path(sys.argv[i + 1]))
     if live and "--dry-run" in sys.argv:
         return live_dry_run(dataset or "all")
     if live or (dataset is not None and dataset != "all"):
