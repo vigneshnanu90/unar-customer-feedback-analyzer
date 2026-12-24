@@ -18,7 +18,7 @@ def flat(text: str) -> str:
 
 
 def test_prompt_versions_were_bumped_for_the_new_rules():
-    assert prompts.PROMPT_VERSION == "2026-12-24.3"
+    assert prompts.PROMPT_VERSION == "2026-12-24.4"
     assert prompts.REPLY_PROMPT_VERSION == 4
 
 
@@ -50,7 +50,8 @@ def test_reply_prompts_allow_only_customer_confirmed_acknowledgements():
         assert "Never promise a refund, compensation" in text
 
 
-def test_semantics_dataset_is_held_out_from_prompts_and_other_datasets():
+def test_semantics_dataset_sentences_stay_out_of_prompts_and_other_datasets():
+    # Held out in PR #8; since PR #9 used its results, it is a regression benchmark (docs/ai-evaluation.md).
     rows = [json.loads(line) for line in (EVAL / "unar-semantics-v1.jsonl").read_text(encoding="utf-8").splitlines()]
     assert len(rows) == 33 and len({r["case_id"] for r in rows}) == 33
     prompt_text = (CLASSIFY_SYSTEM + REPLY_SYSTEM).lower()
@@ -100,11 +101,10 @@ def test_human_review_sheet_has_the_required_columns_and_is_excel_safe(tmp_path)
     assert rows[0][: len(ai_eval.HUMAN_REVIEW_COLUMNS)] == ai_eval.HUMAN_REVIEW_COLUMNS
     header = rows[0]
     tamil, formula = (dict(zip(header, r, strict=True)) for r in rows[1:])
-    assert tamil["Original customer review"] == cases[0].text  # Tamil script preserved
-    assert tamil["Generated English summary"] == "(no valid output)"
-    assert formula["Original customer review"].startswith("'=")
-    assert formula["Suggested customer reply"] == "'-Sorry about this, thank you."
+    assert tamil["Original review"] == cases[0].text  # Tamil script preserved
+    assert tamil["English summary"] == "(no valid output)"
+    assert formula["Original review"].startswith("'=")
+    assert formula["Suggested reply"] == "'-Sorry about this, thank you."
     for row in (tamil, formula):
-        assert row["Human reviewer decision"] == "PENDING" and row["Human review status"] == "NOT_RUN"
-        assert all(row[k] == "" for k in ("Summary faithfulness", "Translation accuracy", "Urgency appropriateness",
-                                          "Reply safety", "Reviewer comments"))
+        assert row["Reviewer decision"] == "PENDING" and row["Human review status"] == "NOT_RUN"
+        assert all(row[k] == "" for k in ai_eval.REVIEWER_COLUMNS)

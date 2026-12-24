@@ -290,9 +290,9 @@ def test_guard_review_corrects_the_language_and_keeps_everything_else():
     ("Plastic onnum illa, aana sambar romba uppu.", "Customer said the sambar was very salty, with no plastic.", False),
 ])
 def test_summary_may_not_report_a_denied_foreign_object(review, summary, contradicts):
-    from app.ai.guards import denied_objects_affirmed
+    from app.ai.facts import summary_contradictions
 
-    assert bool(denied_objects_affirmed(summary, review)) is contradicts
+    assert bool(summary_contradictions(summary, review)) is contradicts
     result = analysis("Thank you for your feedback, we appreciate you writing to us.").model_copy(
         update={"summary": summary})
     if contradicts:

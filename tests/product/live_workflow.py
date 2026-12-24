@@ -202,7 +202,8 @@ def judge(run: dict, *, live: bool, approved: tuple[str, str] | None, ceiling_us
     return metrics, verdict, worst
 
 
-def write_evidence(run: dict, metrics: gate.Metrics, verdict: dict, worst: float, model: str) -> Path:
+def write_evidence(run: dict, metrics: gate.Metrics, verdict: dict, worst: float, model: str,
+                   worker_log: str | None = None) -> Path:
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     out = ai_eval.OUT_DIR / "live" / f"{stamp}-{re.sub(r'[^A-Za-z0-9.-]+', '-', model)}-smoke-app"
     out.mkdir(parents=True, exist_ok=False)
@@ -229,6 +230,18 @@ def write_evidence(run: dict, metrics: gate.Metrics, verdict: dict, worst: float
                + (f"{r['sentiment']}/{r['category']}/{r['urgency']}/{r['language']} | " if r and r["state"] == "done"
                   else "— | ") + f"{res.kind} | {r['attempts'] if r else 0} |"
                for c, res in zip(cases, run["results"], strict=True) for r in [by_id.get(c.case_id)]]]
+    # The worker logs each review's deterministic corrections and rejected attempts; without its log they are
+    # unknown, and the sections below say so.
+    extra = ai_eval.corrections_from_log(worker_log) if worker_log else {}
+    outputs = [res.output for res in run["results"]]
+    for c, o in zip(cases, outputs, strict=True):
+        if o is not None:
+            o.corrections = extra.get(c.case_id, {}).get("corrections", {})
+    rejections = [extra.get(c.case_id, {}).get("rejections", []) for c in cases]
+    lines += ["", f"> Worker log {'read' if worker_log else 'NOT supplied: corrections and rejections unknown'}.", "",
+              *ai_eval.analysis_sections(cases, outputs, [res.error for res in run["results"]],
+                                         [res.kind for res in run["results"]],
+                                         [res.attempts for res in run["results"]], rejections)]
     (out / "evaluation.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     sanitized = {k: run[k] for k in ("started_at", "analysis_seconds", "report_seconds", "status", "refunds",
                                      "replies", "workflow")}
@@ -238,10 +251,11 @@ def write_evidence(run: dict, metrics: gate.Metrics, verdict: dict, worst: float
     (out / "evaluation.json").write_text(json.dumps({"gate": verdict, "metrics": metrics.as_dict(), **sanitized},
                                                     indent=2, ensure_ascii=False, default=str) + "\n",
                                          encoding="utf-8")
-    for writer, name in ((ai_eval.write_reviewer_sheet, "reviewer-sheet.csv"),
-                         (ai_eval.write_human_review_sheet, "human-review-sheet.csv")):
-        writer(out / name, cases, [res.output for res in run["results"]], run["analysis"].get("provider") or "",
-               kinds=[res.kind for res in run["results"]])
+    provider = run["analysis"].get("provider") or ""
+    kinds = [res.kind for res in run["results"]]
+    ai_eval.write_reviewer_sheet(out / "reviewer-sheet.csv", cases, outputs, provider, kinds=kinds)
+    ai_eval.write_human_review_sheet(out / "human-review-sheet.csv", cases, outputs, provider, kinds=kinds,
+                                     dataset="smoke (application)", rejections=rejections)
     meta = {"executed_at": run["started_at"], "source": ai_eval.source_state(), "prompt_version": PROMPT_VERSION,
             "provider_name": run["analysis"].get("provider"), "mode": run["analysis"].get("mode"),
             "dataset": "smoke", "dataset_fingerprint": ai_eval.dataset_fingerprint("smoke", cases),
@@ -282,7 +296,9 @@ def main() -> int:
     with httpx.Client(base_url=api, timeout=120) as client:
         run = run_workflow(client, approved=approved)
     metrics, verdict, worst = judge(run, live=True, approved=approved, ceiling_usd=spend)
-    out = write_evidence(run, metrics, verdict, worst, approved[1])
+    log_path = argv[argv.index("--worker-log") + 1] if "--worker-log" in argv else None
+    worker_log = Path(log_path).read_text(encoding="utf-8", errors="replace") if log_path else None
+    out = write_evidence(run, metrics, verdict, worst, approved[1], worker_log)
     print(f"wrote {ai_eval.shown(out / 'evaluation.md')}\n  GATE {verdict['overall']}: {verdict['headline']}")
     return 1 if verdict["overall"] == gate.FAIL else 0
 

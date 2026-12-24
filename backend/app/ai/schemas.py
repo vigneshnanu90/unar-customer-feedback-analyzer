@@ -45,6 +45,19 @@ class ReviewAnalysis(BaseModel):
     )
     # Not part of the model's output schema: set by the application when it replaced an unsafe suggested reply.
     _reply_replaced: bool = PrivateAttr(default=False)
+    _corrections: dict[str, str] = PrivateAttr(default_factory=dict)
+
+    @property
+    def corrections(self) -> dict[str, str]:
+        """Fields Unar's deterministic rules changed, each with the model's original value."""
+        return dict(self._corrections)
+
+    def corrected(self, field: str, value: str) -> "ReviewAnalysis":
+        """A copy with `field` set to `value`, remembering the model's original value."""
+        out = self.model_copy(update={field: value})
+        out._corrections = {**self._corrections, field: self._corrections.get(field, getattr(self, field))}
+        out._reply_replaced = self._reply_replaced
+        return out
 
     @property
     def reply_replaced(self) -> bool:

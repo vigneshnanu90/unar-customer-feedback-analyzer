@@ -14,7 +14,9 @@ How Unar's review classification is evaluated, what the numbers mean and, just a
 | Challenge set | [`unar-challenge-v1.jsonl`](../tests/product/eval/unar-challenge-v1.jsonl): 60 cases written and frozen before the PR #5 rule changes, never used for tuning (see below) |
 | Targeted correctness set | [`unar-correctness-v1.jsonl`](../tests/product/eval/unar-correctness-v1.jsonl): 25 cases (English 12, Tamil 6, Tanglish 7) for negation, refund status, allergy instructions, objects in context and mixed reviews, written for PR #6 with new wording (see below) |
 | Live smoke set | [`unar-live-smoke-v1.jsonl`](../tests/product/eval/unar-live-smoke-v1.jsonl): 30 reviews (10 per language), labels written before any live run; the same reviews are in [`samples/unar-live-smoke-30.csv`](../samples/unar-live-smoke-30.csv) for upload |
-| Live runs | An initial live evaluation of the 30 smoke reviews with OpenAI `gpt-4o-mini` (27 of 30 accepted) and a targeted retest of its three refund failures (3 of 3 accepted). A complete post-fix live run through the application (PR #7): 30 of 30 usable, 29 of 30 native model outputs; its gate fails on one accepted reply that matched an unsupported-claim check. All live evidence, and how it is gated, is in [live-ai-verification.md](live-ai-verification.md). |
+| Meaning regression benchmark | [`unar-semantics-v1.jsonl`](../tests/product/eval/unar-semantics-v1.jsonl): 33 Tamil and Tanglish meaning cases. Held out in PR #8; PR #9 used its results to find defects, so it is now a **regression benchmark**, not held-out evidence |
+| Multilingual challenge set | [`unar-multilingual-challenge-v1.jsonl`](../tests/product/eval/unar-multilingual-challenge-v1.jsonl): 48 new cases (Tanglish 19, Tamil 18, English 11), written and frozen for PR #9 before any run on them. Not called held-out: its author also wrote the PR #9 rules |
+| Live runs | An initial live evaluation of the 30 smoke reviews with OpenAI `gpt-4o-mini` (27 of 30 accepted) and a targeted retest of its three refund failures (3 of 3 accepted). A complete post-fix live run through the application (PR #7): 30 of 30 usable, 29 of 30 native model outputs; its gate fails on one accepted reply that matched an unsupported-claim check. PR #8 and PR #9 each ran the application and the meaning sets once more. All live evidence, and how it is gated, is in [live-ai-verification.md](live-ai-verification.md). |
 
 No real customer data is used. Every review was written for this dataset. Similarities to real reviews are coincidental.
 
@@ -98,6 +100,23 @@ These rules decide the expected labels. Ambiguous cases carry an `ambiguity_note
   charge, a leak, food arriving cold) is neutral and medium at a rating of 3 or below. The complaint owns the
   category, and the summary keeps both sides and the stated figure ("a 90-minute delivery time"). A long duration on
   its own is never HIGH. Food that arrives cold is a delivery complaint.
+
+**Questionable labels, kept for human adjudication.** These labels were written before the runs and are not
+changed here. Each one is listed so a bilingual reviewer can decide, and any change goes into a new dataset
+version:
+
+- **MC-TG-17** (coupon did not apply, paid 80 rupees more) is labelled `app`. The policy sends extra charges to
+  `price`, which is what the model chose.
+- **MC-EN-02** (the paneer starter was missing, everything else came) is labelled medium, as a side item. The HIGH
+  safety net treats a missing item as HIGH. Whether a starter is a side or a main item is the reviewer's call.
+- **MC-TA-11** (the biryani came without its meat pieces) is labelled medium. One could argue that the main part of
+  the dish was missing.
+- **MC-EN-10** forbids the term "money was deducted" in the summary. The faithful summary "no money was deducted"
+  contains it, so the substring check counts an unsupported claim that is not one. The check is not changed after
+  the run.
+- **Cold food.** "Food that arrives cold is a delivery complaint" applies to an order. Cold food at the
+  restaurant is food quality. Reviews that do not say whether the food was delivered (MC-TA-03, SE-TA-04,
+  SE-EN-06) are labelled delivery by this rule, and the model often disagrees.
 
 **Language**
 
@@ -403,17 +422,82 @@ and 6 English). It targets distinctions the smoke set touches only once:
 worst case is $0.53 without retries and $1.59 if every call retries. Every review fits the per-review ceiling. No
 request was sent.
 
+## PR #9: meaning checks and the multilingual challenge set
+
+**What the evaluator adds.** These checks are reported beside the gate, not in it, and the thresholds are
+unchanged. Every live report now shows:
+
+- **Semantic checks.** Each accepted summary is compared with its review by the same deterministic fact reader
+  that guards the product (`app/ai/facts.py`). It flags:
+  - a denied, feared or past foreign object reported as found;
+  - an uncertain one reported as absent;
+  - a contamination or spoilage claim the review does not make;
+  - undercooked food reported as missing or spoiled;
+  - a refund's status reversed;
+  - a figure (time, amount, count) that is not in the review, including Tamil and Tanglish number words.
+
+  A finding needs a human look. No finding does not prove a summary faithful.
+- **How each result was produced:** accepted unchanged, accepted after a rejected attempt, accepted with a
+  deterministic correction, safe reply, or no usable result. Missing and rejected results stay in every
+  denominator.
+- **The model's own answers versus the final result** for language and urgency, so the effect of the script rule
+  and the HIGH safety net is visible.
+- Accuracy **by expected category and urgency**, beside the existing by-language table.
+
+**The challenge set.** [`unar-multilingual-challenge-v1.jsonl`](../tests/product/eval/unar-multilingual-challenge-v1.jsonl)
+has 48 cases:
+
+- Tanglish 19, Tamil 18 (including 4 mixing Tamil script with Latin) and English 11;
+- urgency high 20, medium 15, low 13;
+- every case has a `label_reason`, and 12 have an ambiguity note.
+
+It covers:
+
+- clause-level denial, double negation and uncertainty in Tamil script;
+- past and present incidents, and hearsay;
+- undercooked versus missing versus spoiled;
+- refunds received, pending and partial;
+- money deducted;
+- cold food;
+- mixed reviews.
+
+A test fixes its SHA-256 and checks that no sentence appears in a prompt or another dataset. It is not part of
+`all`.
+
+**Offline, on the demo analyser** (`python tests/product/ai_eval.py --dataset multilingual-challenge`): usable
+48/48; sentiment 89.6%, category 89.6%, urgency 83.3%, language 95.8%. The gate fails, as expected for the
+fixture. The combined offline fixture gate (`python tests/product/ai_eval.py`) still passes with its metrics
+unchanged from PR #8.
+
+**Live**, once each on `openai:gpt-4o-mini`, prompt `2026-12-24.4`, revision `f3d91fb`:
+
+| Measure | Semantics regression (33) | Multilingual challenge (48) |
+|---|---|---|
+| Usable | 97.0% (32; SE-TG-15 rejected 3 times) | 97.9% (47; MC-TA-08 rejected 3 times) |
+| Sentiment | 84.8% | 89.6% |
+| Category | 87.9% | 87.5% |
+| Urgency | 78.8% | 83.3% |
+| HIGH recall / precision | 92.9% (13/14) / 81.2% (13/16) | 90.0% (18/20) / 85.7% (18/21) |
+| Language | 97.0% | 91.7% |
+| Semantic-check findings in accepted summaries | 0 | 0 |
+| Gate `live-smoke-gate-v1` | FAIL (C, D) | FAIL (C, D, E: the MC-EN-10 substring match above) |
+
+Both sets fail the smoke-gate thresholds. Those thresholds were set for the smoke set, and these sets are harder
+by design. The case-by-case findings, the fixes made after the runs and their predeclared re-check are in
+[live-ai-verification.md](live-ai-verification.md#final-multilingual-verification-pr-9-24-december-2026).
+
 ## Human review
 
 Semantic correctness of summaries and replies is **not established** until a bilingual reviewer scores them. Status:
 **NOT_RUN**.
 
-Since PR #8 every live run also writes `human-review-sheet.csv`:
+Every live run also writes `human-review-sheet.csv`:
 
-- the reviewer columns: summary faithfulness, translation accuracy, urgency appropriateness, reply safety, comments
-  and decision;
+- since PR #9 the reviewer columns are translation accuracy, summary faithfulness, complaint preservation, reply
+  appropriateness, urgency correctness, decision and comments;
+- each row has a review priority: failures, fallbacks, corrections and earlier problems come first;
 - every decision starts as `PENDING`;
-- the guide and scoring criteria are in [human-review.md](human-review.md).
+- the guide, a bilingual word list and the scoring criteria are in [human-review.md](human-review.md).
 
 `human-review.csv` (UTF-8 with BOM, so Excel shows Tamil correctly) has one row per review with the model's output. Its blank criteria columns are:
 
@@ -432,7 +516,7 @@ The reviewer should also mark any expected label they disagree with. Disputed la
 
 - Synthetic reviews written by one author: vocabulary and style are narrower than real customer text.
 - Labels are provisional, and some cases are ambiguous by nature; see `ambiguity_notes`.
-- The fact-coverage metric is a keyword proxy, and the claim checks are pattern-based. A determined paraphrase can evade both. In PR #8 a summary that reversed a denial ("finding plastic" for "plastic illa") passed the fact proxy.
+- The fact-coverage metric is a keyword proxy, and the claim checks are pattern-based. A determined paraphrase can evade both. In PR #8 a summary that reversed a denial ("finding plastic" for "plastic illa") passed the fact proxy. Since PR #9 the summary guardrail and the semantic checks catch that case. They read only the objects, food states and refund wording they list.
 - The reply-claim policy (`app/ai/claims.py`) recognises the confirmation wording it lists. A confirmation phrased
   differently is treated as unconfirmed, and the safe reply is used.
 - Disclosure: the fixture's Tamil and Tanglish abuse vocabulary was extended in PR #3 before this dataset was written. Legacy held-out case HO-08 had informed that change, so HO-08 is no longer independent evidence.

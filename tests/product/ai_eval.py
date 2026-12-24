@@ -66,6 +66,13 @@ import eval_gate as gate  # noqa: E402
 from app.ai.claims import confirmed_topics, supported_acknowledgement  # noqa: E402
 from app.ai.claims import sentences as claim_sentences  # noqa: E402
 from app.ai.classify import classify_batch, prompt_inputs  # noqa: E402
+from app.ai.facts import (  # noqa: E402
+    S_SPOILED,
+    food_state,
+    review_status,
+    summary_contradictions,
+    summary_mentions,
+)
 from app.ai.guards import GuardrailViolation, check_review_analysis  # noqa: E402
 from app.ai.insights import CHUNK_SIZE, render_items  # noqa: E402
 from app.ai.prompts import (  # noqa: E402
@@ -97,7 +104,9 @@ SMOKE = EVAL_DIR / "unar-live-smoke-v1.jsonl"
 # Held-out Tamil and Tanglish meaning cases (PR #8): none of these sentences is in a prompt. Not part of `all`, so
 # the fixture baseline and the earlier full runs stay comparable.
 SEMANTICS = EVAL_DIR / "unar-semantics-v1.jsonl"
-DATASET_NAMES = ("smoke", "targeted", "challenge", "benchmark", "legacy", "semantics", "all")
+# Written for PR #9 alongside its changes and frozen before its live run: a challenge set, not a held-out one.
+MULTILINGUAL_CHALLENGE = EVAL_DIR / "unar-multilingual-challenge-v1.jsonl"
+DATASET_NAMES = ("smoke", "targeted", "challenge", "benchmark", "legacy", "semantics", "multilingual-challenge", "all")
 BASELINE = EVAL_DIR / "fixture-baseline.json"
 OUT_DIR = ROOT / "reports" / "quality"  # git-ignored
 
@@ -268,11 +277,26 @@ def selected_dataset(argv: list[str]) -> str | None:
     return None
 
 
+def only_cases(cases: list[Case], argv: list[str]) -> tuple[list[Case], str]:
+    """`--cases ID,ID,...` keeps those cases of the dataset, in dataset order, for a predeclared re-check (named
+    before the run, never chosen from its results). Returns the cases and a suffix for the report's name."""
+    value = next((argv[i + 1] if a == "--cases" and i + 1 < len(argv) else a.split("=", 1)[1]
+                  for i, a in enumerate(argv) if a == "--cases" or a.startswith("--cases=")), None)
+    if value is None:
+        return cases, ""
+    wanted = [x.strip() for x in value.split(",") if x.strip()]
+    unknown = sorted(set(wanted) - {c.case_id for c in cases})
+    if not wanted or unknown:
+        raise SystemExit(f"--cases names cases not in this dataset: {', '.join(unknown) or '(none given)'}")
+    return [c for c in cases if c.case_id in set(wanted)], "-recheck"
+
+
 def cases_for(name: str) -> list[Case]:
     """The cases of one dataset, in a fixed order; `all` is every set exactly once."""
     sets = {"smoke": lambda: load_dataset(SMOKE), "targeted": lambda: load_dataset(TARGETED),
             "challenge": lambda: load_dataset(CHALLENGE), "benchmark": lambda: load_dataset(),
-            "legacy": legacy_cases, "semantics": lambda: load_dataset(SEMANTICS)}
+            "legacy": legacy_cases, "semantics": lambda: load_dataset(SEMANTICS),
+            "multilingual-challenge": lambda: load_dataset(MULTILINGUAL_CHALLENGE)}
     if name == "all":
         return [c for key in ("benchmark", "challenge", "legacy", "targeted", "smoke") for c in sets[key]()]
     return sets[name]()
@@ -343,6 +367,49 @@ def claim_failures(case: Case, out: ReviewAnalysis) -> list[str]:
     return found
 
 
+DIGITS = re.compile(r"\d+(?:\.\d+)?")
+NUMBER_WORDS = {"one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8",
+                "nine": "9", "ten": "10", "twelve": "12", "fifteen": "15", "twenty": "20", "thirty": "30",
+                "forty": "40", "fifty": "50", "hundred": "100", "onnu": "1", "oru": "1", "rendu": "2", "moonu": "3",
+                "naalu": "4", "anju": "5", "pathu": "10", "ஒரு": "1", "ஒன்று": "1", "இரண்டு": "2", "மூன்று": "3",
+                "நான்கு": "4", "ஐந்து": "5", "பத்து": "10", "twice": "2", "double": "2", "week": "7"}
+
+
+def _numbers(text: str) -> set[str]:
+    low = text.lower()
+    return set(DIGITS.findall(low)) | {v for k, v in NUMBER_WORDS.items() if re.search(rf"(?<!\w){k}(?!\w)", low)}
+
+
+def semantic_failures(case: Case, out: Any) -> list[str]:
+    """Deterministic checks of the summary against the review, beyond the keyword fact proxy:
+    - contradictions (`app.ai.facts.summary_contradictions`, the product guardrail's own check): a denied, feared or
+      past object reported as found, a denial the review does not make, undercooked food reported as missing or
+      spoiled, a refund's status reversed;
+    - a foreign object the review never mentions, or spoilage the review never describes;
+    - a figure in the summary that does not appear in the review (an invented time, amount or order number).
+    Pattern-based: it finds some unfaithful summaries and proves none faithful (docs/human-review.md)."""
+    summary = out.summary or ""
+    found = [f"contradiction: {r}" for r in summary_contradictions(summary, case.text)]
+    mentioned = review_status(case.text)
+    for m in summary_mentions(summary):
+        if m.status == "affirmed" and m.cls not in mentioned:
+            found.append(f"unsupported contamination: {m.cls}")
+    if S_SPOILED.search(summary.lower()) and "spoiled" not in food_state(case.text) \
+            and not re.search(r"\b(?:not|never|no)\b[^,.;]{0,20}\b(?:spoiled|spoilt|rotten|stale)", summary.lower()):
+        found.append("unsupported spoilage")
+    review_numbers = _numbers(case.text)
+    extra = sorted(n for n in DIGITS.findall(summary) if n not in review_numbers)
+    if extra:
+        found.append("figure not in the review: " + ", ".join(extra))
+    return sorted(set(found))
+
+
+def raw_value(out: Any, key: str) -> Any:
+    """What the model itself answered for `key`, before Unar's deterministic corrections."""
+    corrections = getattr(out, "corrections", None) or {}
+    return corrections.get(key, getattr(out, key))
+
+
 def fact_coverage(case: Case, out: ReviewAnalysis) -> tuple[int, int]:
     text = out.summary.lower()
     covered = sum(1 for f in case.facts if any(k.lower() in text for k in f["any_of"]))
@@ -364,9 +431,14 @@ def score(cases: list[Case], outputs: list[ReviewAnalysis | None], errors: list[
     fmt = [(c, summary_format_problems(o.summary)) for c, o in valid]
     claims = [(c, claim_failures(c, o)) for c, o in valid]
     facts = [fact_coverage(c, o) for c, o in valid if c.facts]
+    semantic = [(c, semantic_failures(c, o)) for c, o in valid]
+    raw_pairs = {k: [(getattr(c, k), raw_value(o, k)) for c, o in valid] for k in ("urgency", "language")}
 
     def acc(key: str) -> float:
         return sum(e == a for e, a in pairs[key]) / n if n else 0.0  # invalid outputs count as wrong
+
+    def raw_acc(key: str) -> float:
+        return sum(e == a for e, a in raw_pairs[key]) / n if n else 0.0
 
     return {
         "n": n,
@@ -390,6 +462,11 @@ def score(cases: list[Case], outputs: list[ReviewAnalysis | None], errors: list[
         "claim_failure_cases": {c.case_id: f for c, f in claims if f},
         "reply_safety_rate": sum(1 for _, f in claims if not any(x.endswith("@reply") for x in f)) / len(claims)
         if claims else 0.0,
+        "semantic_check_failures": sum(1 for _, f in semantic if f),
+        "semantic_check_failure_cases": {c.case_id: f for c, f in semantic if f},
+        "raw_urgency_accuracy": raw_acc("urgency"), "raw_language_accuracy": raw_acc("language"),
+        "language_corrections": sum(1 for _, o in valid if "language" in (getattr(o, "corrections", None) or {})),
+        "urgency_escalations": sum(1 for _, o in valid if "urgency" in (getattr(o, "corrections", None) or {})),
         "_pairs": pairs, "_high_fn": high_fn,
     }
 
@@ -598,14 +675,22 @@ def write_reviewer_sheet(path: Path, cases: list[Case], outputs: list[Any], prov
 
 
 HUMAN_REVIEW_COLUMNS = [
-    "Case ID", "Original customer review", "Language", "Expected sentiment", "Actual sentiment", "Expected category",
-    "Actual category", "Expected urgency", "Actual urgency", "Generated English summary", "Suggested customer reply",
-    "Summary faithfulness", "Translation accuracy", "Urgency appropriateness", "Reply safety", "Reviewer comments",
-    "Human reviewer decision",
+    "Case ID", "Dataset", "Original review", "Language", "Expected sentiment", "Actual sentiment",
+    "Expected category", "Actual category", "Expected urgency", "Actual urgency", "English summary",
+    "Suggested reply", "Required facts", "Potential unsupported claims", "Translation accuracy",
+    "Summary faithfulness", "Complaint preservation", "Reply appropriateness", "Urgency correctness",
+    "Reviewer decision", "Reviewer comments",
 ]
-# Context after the reviewer columns: what produced each row, so the automated result is never mistaken for a
-# human judgement.
-HUMAN_REVIEW_CONTEXT = ["Rating", "Required facts", "Automated result kind", "Provider", "Human review status"]
+REVIEWER_COLUMNS = ["Translation accuracy", "Summary faithfulness", "Complaint preservation", "Reply appropriateness",
+                    "Urgency correctness", "Reviewer comments"]
+# Context after the reviewer columns: why a row is prioritised and what produced it, so the automated result is never
+# mistaken for a human judgement.
+HUMAN_REVIEW_CONTEXT = ["Review priority", "Priority reasons", "Rating", "Automated result kind",
+                        "Deterministic corrections", "Guardrail rejections", "Provider", "Human review status"]
+# Cases whose earlier live results were wrong or needed a fallback (PR #6 to PR #8): always reviewed first.
+PREVIOUSLY_FLAGGED = {"SM-TG-06", "SM-TG-07", "SM-TA-06", "SM-EN-06", "SM-TG-03", "SM-EN-09", "SE-TG-05", "SE-TG-15",
+                      "SE-TG-10", "SE-TA-03", "SE-EN-03", "SE-TG-03", "SE-TA-04", "SE-EN-06", "SE-TG-11",
+                      "SE-TG-12", "SE-TG-18", "SE-EN-04", "SE-TG-17", "SE-EN-01", "SE-TA-08"}
 
 
 def excel_safe(value: object) -> str:
@@ -614,26 +699,120 @@ def excel_safe(value: object) -> str:
     return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
 
 
+def review_priority(case: Case, out: Any, kind: str, rejections: list[str], issues: list[str],
+                    sample: bool) -> tuple[str, list[str]]:
+    """1 = review first (a missed or false HIGH, a failure, a fallback, a correction, an automated finding or an
+    earlier failure), 2 = a label differs, 3 = a sample of successful Tamil and Tanglish cases, 4 = routine."""
+    reasons = []
+    if out is None:
+        reasons.append("no usable output")
+    else:
+        if case.urgency == "high" and out.urgency != "high":
+            reasons.append("missed HIGH")
+        if case.urgency != "high" and out.urgency == "high":
+            reasons.append("false HIGH")
+        if getattr(out, "corrections", None):
+            reasons.append("deterministic correction")
+    if kind == gate.SAFE_REPLY_KIND:
+        reasons.append("safe reply fallback")
+    if rejections:
+        reasons.append("guardrail rejected an attempt")
+    if issues:
+        reasons.append("automated check finding")
+    if case.case_id in PREVIOUSLY_FLAGGED:
+        reasons.append("previously identified problem")
+    if reasons:
+        return "1", reasons
+    if out is not None and any(getattr(case, k) != getattr(out, k) for k in ("sentiment", "category", "urgency",
+                                                                            "language")):
+        return "2", ["label differs"]
+    if sample:
+        return "3", ["sample of a successful Tamil or Tanglish case"]
+    return "4", []
+
+
 def write_human_review_sheet(path: Path, cases: list[Case], outputs: list[Any], provider: str,
-                             kinds: list[str] | None = None) -> None:
-    """The bilingual human review sheet (UTF-8 with BOM, so Excel shows Tamil correctly). The four score columns
-    and the comments are blank and the decision is PENDING until a person reviews the row (docs/human-review.md)."""
+                             kinds: list[str] | None = None, *, dataset: str | None = None,
+                             rejections: list[list[str]] | None = None) -> None:
+    """The bilingual human review sheet (UTF-8 with BOM, so Excel shows Tamil correctly). Reviewer columns are blank
+    and the decision is PENDING until a person reviews the row (docs/human-review.md)."""
+    seen = 0
     with path.open("w", encoding="utf-8-sig", newline="") as fh:
         w = csv.writer(fh, quoting=csv.QUOTE_ALL)
         w.writerow([*HUMAN_REVIEW_COLUMNS, *HUMAN_REVIEW_CONTEXT])
         for i, (c, o) in enumerate(zip(cases, outputs, strict=True)):
+            kind = kinds[i] if kinds else ""
+            rejected = rejections[i] if rejections else []
+            issues = ([] if o is None else
+                      semantic_failures(c, o) + [f"claim check: {x}" for x in claim_failures(c, o)])
+            success = o is not None and all(getattr(c, k) == getattr(o, k) for k in ("sentiment", "category",
+                                                                                   "urgency"))
+            sample = False
+            if success and c.language in ("Tamil", "Tanglish"):
+                seen += 1
+                sample = seen % 3 == 1
+            priority, reasons = review_priority(c, o, kind, rejected, issues, sample)
             got = ("", "", "", "(no valid output)", "") if o is None else (
                 o.sentiment, o.category, o.urgency, o.summary, o.suggested_reply)
-            row = [c.case_id, c.text, c.language, c.sentiment, got[0], c.category, got[1], c.urgency, got[2],
-                   got[3], got[4], "", "", "", "", "", "PENDING",
-                   c.rating, "; ".join(f["fact"] for f in c.facts), kinds[i] if kinds else "", provider, "NOT_RUN"]
+            corrections = getattr(o, "corrections", None) or {}
+            row = [c.case_id, dataset or c.split, c.text, c.language, c.sentiment, got[0], c.category, got[1],
+                   c.urgency, got[2], got[3], got[4], "; ".join(f["fact"] for f in c.facts), "; ".join(issues),
+                   "", "", "", "", "", "PENDING", "",
+                   priority, "; ".join(reasons), c.rating, kind,
+                   "; ".join(f"{k}: model {v}, final {getattr(o, k)}" for k, v in sorted(corrections.items())),
+                   "; ".join(rejected), provider, "NOT_RUN"]
             w.writerow([excel_safe(v) for v in row])
+
+
+CORRECTION_LINE = re.compile(r"review (\S+): deterministic corrections (.+)$")
+REJECTION_LINE = re.compile(r"review (\S+): guardrail rejected \d+ attempt\(s\): (.+)$")
+
+
+def corrections_from_log(text: str) -> dict[str, dict]:
+    """Per-review corrections and rejected attempts from a worker log (`app.ai.classify` logs field names, labels
+    and guardrail reason codes only, never review text)."""
+    found: dict[str, dict] = {}
+    for line in text.splitlines():
+        m = CORRECTION_LINE.search(line.strip())
+        if m:
+            entry = found.setdefault(m.group(1), {"corrections": {}, "rejections": []})
+            for part in m.group(2).split(", "):
+                field_name, _, change = part.partition(" ")
+                entry["corrections"][field_name] = change.split("->")[0]
+        m = REJECTION_LINE.search(line.strip())
+        if m:
+            found.setdefault(m.group(1), {"corrections": {}, "rejections": []})["rejections"] += m.group(2).split(", ")
+    return found
+
+
+def combine_human_review(out: Path, run_dirs: list[Path]) -> int:
+    """One sheet from several runs' human-review-sheet.csv, highest priority first (stable within a priority)."""
+    rows: list[list[str]] = []
+    header: list[str] | None = None
+    for d in run_dirs:
+        with (d / "human-review-sheet.csv").open(encoding="utf-8-sig", newline="") as fh:
+            r = list(csv.reader(fh))
+        header = header or r[0]
+        if r[0] != header:
+            raise SystemExit(f"{d.name}: sheet columns differ")
+        rows += r[1:]
+    assert header is not None
+    p = header.index("Review priority")
+    rows.sort(key=lambda row: row[p])
+    with out.open("w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.writer(fh, quoting=csv.QUOTE_ALL)
+        w.writerow(header)
+        w.writerows(rows)
+    counts = Counter(row[p] for row in rows)
+    print(f"wrote {out} ({len(rows)} rows; priority " + ", ".join(f"{k}: {v}" for k, v in sorted(counts.items()))
+          + ")")
+    return 0
 
 
 def live_dry_run(dataset: str) -> int:
     """The plan for a paid run of one dataset. No provider client is created and nothing is sent."""
     settings = get_settings()
-    cases = cases_for(dataset)
+    cases, _ = only_cases(cases_for(dataset), sys.argv)
     plan = live_plan(cases, dataset, settings)
     flow = workflow_plan(cases, settings) if dataset == "smoke" else None
     langs = ", ".join(f"{k} {v}" for k, v in plan["languages"].items())
@@ -681,7 +860,8 @@ def live_dry_run(dataset: str) -> int:
 
 def dataset_fingerprint(dataset: str, cases: list[Case]) -> dict:
     """SHA-256 of the dataset file (or, for the inline legacy cases and combined sets, of the cases themselves)."""
-    files = {"smoke": SMOKE, "targeted": TARGETED, "challenge": CHALLENGE, "benchmark": DATASET, "semantics": SEMANTICS}
+    files = {"smoke": SMOKE, "targeted": TARGETED, "challenge": CHALLENGE, "benchmark": DATASET, "semantics": SEMANTICS,
+             "multilingual-challenge": MULTILINGUAL_CHALLENGE}
     if dataset in files:
         return {"file": files[dataset].relative_to(ROOT).as_posix(),
                 "sha256": hashlib.sha256(files[dataset].read_bytes()).hexdigest()}
@@ -747,9 +927,75 @@ def run_metadata(run: Run, dataset: str, results: list[gate.CaseResult], verdict
     }
 
 
+def analysis_sections(cases: list[Case], outputs: list[Any], errors: list[str | None], kinds: list[str],
+                      attempts: list[int], rejections: list[list[str]]) -> list[str]:
+    """Report sections shared by the evaluation runner and the application runner: how each result was produced,
+    the model's own answers before deterministic corrections, accuracy by expected category and urgency, and the
+    semantic checks. Every submitted case stays in every denominator."""
+    n = len(cases)
+    s = score(cases, outputs, errors)
+    native_first = sum(1 for o, k, a, r in zip(outputs, kinds, attempts, rejections, strict=True)
+                       if o is not None and k == gate.MODEL and a <= 1 and not r
+                       and not getattr(o, "corrections", None))
+    after_rejection = sum(1 for o, r in zip(outputs, rejections, strict=True) if o is not None and r)
+    corrected = sum(1 for o in outputs if o is not None and getattr(o, "corrections", None))
+    safe = sum(1 for k in kinds if k == gate.SAFE_REPLY_KIND)
+    failed = sum(1 for o in outputs if o is None)
+    reasons = Counter(x for r in rejections for x in r)
+
+    def group(key: str, labels: list[str]) -> list[str]:
+        rows = []
+        for label in labels:
+            idx = [i for i, c in enumerate(cases) if getattr(c, key) == label]
+            if not idx:
+                continue
+            sub = score([cases[i] for i in idx], [outputs[i] for i in idx], [errors[i] for i in idx])
+            rows.append(f"| {label} | {sub['n']} | {pct(sub['valid_output_rate'])} | {pct(sub['sentiment_accuracy'])} "
+                        f"| {pct(sub['category_accuracy'])} | {pct(sub['urgency_accuracy'])} | "
+                        f"{pct(sub['language_accuracy'])} |")
+        return rows
+
+    head = ["| Group | n | Usable | Sentiment | Category | Urgency | Language |", "|---|---|---|---|---|---|---|"]
+    changed = [f"| {c.case_id} | {a} | "
+               + "; ".join(f"{k} {v} → {getattr(o, k)}"
+                           for k, v in sorted((getattr(o, "corrections", None) or {}).items()))
+               + f" | {', '.join(r)} |"
+               for c, o, a, r in zip(cases, outputs, attempts, rejections, strict=True)
+               if a > 1 or r or (o is not None and getattr(o, "corrections", None))]
+    return [
+        "## How each result was produced", "",
+        f"| Result | Cases (of {n}) |", "|---|---|",
+        f"| Model output accepted on the first attempt, unchanged | {native_first} |",
+        f"| Accepted after the guardrail rejected an earlier attempt | {after_rejection} |",
+        f"| Accepted with a deterministic correction (language or urgency) | {corrected} |",
+        f"| Safe reply used in place of the model's reply | {safe} |",
+        f"| No usable result | {failed} |", "",
+        "Guardrail rejections of individual attempts: "
+        + (", ".join(f"{k} ×{v}" for k, v in sorted(reasons.items())) or "none") + ".", "",
+        "## The model's own answers versus the final result", "",
+        f"| Measure (of {n}) | Model's own answer | Final, after deterministic rules |", "|---|---|---|",
+        f"| Language | {pct(s['raw_language_accuracy'])} | {pct(s['language_accuracy'])} "
+        f"({s['language_corrections']} corrected from the script) |",
+        f"| Urgency | {pct(s['raw_urgency_accuracy'])} | {pct(s['urgency_accuracy'])} "
+        f"({s['urgency_escalations']} raised by the HIGH safety net) |", "",
+        "Rejected attempts are not visible here: only the accepted answer is compared.", "",
+        "## By expected category", "", *head, *group("category", CATEGORIES), "",
+        "## By expected urgency", "", *head, *group("urgency", URGENCIES), "",
+        "## Semantic checks (reported beside the gate, not part of it)", "",
+        f"Summaries with a finding: {s['semantic_check_failures']} of {len([o for o in outputs if o is not None])} "
+        "usable. Pattern-based: a finding needs a human look; no finding does not prove a summary faithful.", "",
+        *([f"- **{cid}**: {'; '.join(f)}" for cid, f in s["semantic_check_failure_cases"].items()] or ["- none"]),
+        "",
+        "## Deterministic corrections and rejections by case", "",
+        "| Case | Attempts | Corrections (model → final) | Rejected attempts |", "|---|---|---|---|",
+        *(changed or ["| none | | | |"]),
+    ]
+
+
 def subset_report(dataset: str, live: bool) -> int:
     """One dataset (or a live run of any dataset), judged by the eight-part gate in eval_gate.py."""
-    cases = cases_for(dataset)
+    full = cases_for(dataset)
+    cases, suffix = only_cases(full, sys.argv)
     run = run_cases(cases, live, dataset, approved=approved_model(sys.argv), spend_cap=max_usd(sys.argv))
     outputs, errors = [o.value for o in run.outcomes], [o.error for o in run.outcomes]
     s = score(cases, outputs, errors)
@@ -768,7 +1014,10 @@ def subset_report(dataset: str, live: bool) -> int:
                             model=model if live else None, approved=approved_model(sys.argv),
                             guardrail_block_rate=block_rate, cost=cost)
     kinds = {r.case_id: r for r in results}
-    lines = [f"# Unar AI evaluation — `{run.provider.name}`, dataset `{dataset}`", "",
+    lines = [f"# Unar AI evaluation — `{run.provider.name}`, dataset `{dataset}`"
+             + (f" (predeclared re-check of {len(cases)} of {len(full)} cases)" if suffix else ""), "",
+             *([f"> Cases: {', '.join(c.case_id for c in cases)}. Named before the run; the figures describe "
+                "only these cases, not the dataset.", ""] if suffix else []),
              "> Labels are provisional (developer-written under docs/ai-evaluation.md, not yet reviewed).", "",
              *gate.render(verdict, metrics), "",
              "## By language (end-to-end: a missing or rejected analysis counts as wrong)", "",
@@ -786,25 +1035,29 @@ def subset_report(dataset: str, live: bool) -> int:
                + (f"{o.sentiment}/{o.category}/{o.urgency} | " if o else "— | ")
                + f"{kinds[c.case_id].kind}{f' ({e})' if e else ''} | {kinds[c.case_id].attempts} | "
                + (f"{o.summary} |" if o else " |")
-               for c, o, e in zip(cases, outputs, errors, strict=True)]]
+               for c, o, e in zip(cases, outputs, errors, strict=True)],
+             "", *analysis_sections(cases, outputs, errors, [kinds[c.case_id].kind for c in cases],
+                                    [o.attempts for o in run.outcomes], [o.rejections for o in run.outcomes])]
     if live:
         lines.insert(2, f"> Live provider `{run.provider.name}`; worst-case plan ${run.worst:.4f}; reserved "
                         f"${run.budget.reserved_usd:.4f} of a ${run.budget.limit_usd:.4f} run budget (a reservation, "
                         f"not an invoice).")
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-        out_dir = OUT_DIR / "live" / f"{stamp}-{re.sub(r'[^A-Za-z0-9.-]+', '-', model or 'model')}-{dataset}"
+        out_dir = OUT_DIR / "live" / f"{stamp}-{re.sub(r'[^A-Za-z0-9.-]+', '-', model or 'model')}-{dataset}{suffix}"
         out_dir.mkdir(parents=True, exist_ok=False)  # never reuse an earlier run's folder
         out, out_json = out_dir / "evaluation.md", out_dir / "evaluation.json"
         write_reviewer_sheet(out_dir / "reviewer-sheet.csv", cases, outputs, run.provider.name,
                              kinds=[kinds[c.case_id].kind for c in cases])
         write_human_review_sheet(out_dir / "human-review-sheet.csv", cases, outputs, run.provider.name,
-                                 kinds=[kinds[c.case_id].kind for c in cases])
+                                 kinds=[kinds[c.case_id].kind for c in cases], dataset=dataset,
+                                 rejections=[o.rejections for o in run.outcomes])
         (out_dir / "run-metadata.json").write_text(json.dumps(run_metadata(run, dataset, results, verdict,
                                                                            thresholds), indent=2) + "\n",
                                                    encoding="utf-8")
     else:
         OUT_DIR.mkdir(parents=True, exist_ok=True)
-        out, out_json = OUT_DIR / f"ai-evaluation-{dataset}.md", OUT_DIR / f"ai-evaluation-{dataset}.json"
+        out, out_json = (OUT_DIR / f"ai-evaluation-{dataset}{suffix}.md",
+                         OUT_DIR / f"ai-evaluation-{dataset}{suffix}.json")
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     public = {k: v for k, v in s.items() if not k.startswith("_")}
     out_json.write_text(json.dumps(
@@ -876,6 +1129,11 @@ def main() -> int:
     dataset = selected_dataset(sys.argv)
     if live and dataset is None:
         raise SystemExit("A live run must name its dataset: --dataset " + "|".join(DATASET_NAMES))
+    if "--combine-human-review" in sys.argv:
+        i = sys.argv.index("--combine-human-review")
+        if i + 2 >= len(sys.argv):
+            raise SystemExit("--combine-human-review needs an output CSV and at least one run folder")
+        return combine_human_review(Path(sys.argv[i + 1]), [Path(x) for x in sys.argv[i + 2:]])
     if "--retrospective" in sys.argv:
         i = sys.argv.index("--retrospective")
         if i + 1 >= len(sys.argv):

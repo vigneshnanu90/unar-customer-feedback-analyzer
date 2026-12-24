@@ -3,6 +3,7 @@
 import re
 
 from app.ai.claims import unsupported_claims
+from app.ai.facts import summary_contradictions
 from app.ai.schemas import InsightItem, ReviewAnalysis, WeeklyInsights
 
 TAMIL = re.compile(r"[\u0B80-\u0BFF]")
@@ -46,56 +47,27 @@ WORD = re.compile(r"[a-z]+")
 
 
 class GuardrailViolation(ValueError):
-    """Model output parsed but broke a content rule."""
+    """Model output parsed but broke a content rule. `str()` is the rule's code; `detail` may say which part of it
+    (fixed phrases only, never customer or model text)."""
+
+    def __init__(self, code: str, detail: str = "") -> None:
+        super().__init__(code)
+        self.detail = detail
 
 
 def language_from_script(language: str, review_text: str | None) -> str:
     """The prompt defines Tamil as Tamil script and Tanglish as Latin letters. Enforce that definition: a review
     with no Tamil-script letters is not `Tamil` (the model judged it Tamil, so it is romanised Tamil: `Tanglish`),
-    and one written mostly in Tamil script is not `Tanglish` or `English`. Mixed scripts keep the model's label."""
+    and, as the label policy says, text containing Tamil script is Tamil, even with English or romanised words."""
     if not review_text:
         return language
     letters = [ch for ch in review_text if ch.isalpha()]
     share = len(TAMIL.findall(review_text)) / len(letters) if letters else 0.0
     if language == "Tamil" and share == 0.0 and letters:
         return "Tanglish"
-    if language in ("Tanglish", "English") and share >= 0.5:
+    if language in ("Tanglish", "English") and share > 0.0:
         return "Tamil"
     return language
-
-
-# How a summary may report a denial ("no plastic", "the absence of plastic", "free from glass").
-SUMMARY_DENIAL = re.compile(r"\b(no|not|never|without|absence|absent|lack|lacking|denied|free of|free from|none|"
-                            r"nothing|zero)\b", re.IGNORECASE)
-
-
-def denied_objects_affirmed(summary: str, review_text: str | None) -> list[str]:
-    """Foreign objects the review only denies ("Food la plastic illa") that the summary nonetheless reports as
-    present ("Customer reported finding plastic"). Uses the review-side clause negation of `app.ai.signals`."""
-    from app.ai.signals import FOREIGN_OBJECT, affirmed, negated_claims, object_in_food, pattern
-
-    if not review_text:
-        return []
-    review = review_text.lower()
-    denied = {phrase.split()[-1] for _lo, _hi, group, phrase in negated_claims(review) if group == "object"}
-    if not denied:
-        return []
-    present = set()
-    hit = object_in_food(review)
-    if hit:
-        present.add(hit[1].split()[-1])
-    found = affirmed(review, FOREIGN_OBJECT)
-    if found:
-        present.add(FOREIGN_OBJECT[found[1]].split()[-1])
-    text = summary.lower()
-    out = []
-    for noun in sorted(denied - present):
-        for m in pattern(noun).finditer(text):
-            before = " ".join(text[: m.start()].split()[-4:])
-            if not SUMMARY_DENIAL.search(before):
-                out.append(noun)
-                break
-    return out
 
 
 def check_reply_claims(reply: str, review_text: str | None) -> None:
@@ -116,8 +88,9 @@ def check_review_analysis(result: ReviewAnalysis, review_text: str | None = None
         raise GuardrailViolation("summary_not_one_sentence")
     if len(summary.split()) > 40:
         raise GuardrailViolation("summary_too_long")
-    if denied_objects_affirmed(summary, review_text):
-        raise GuardrailViolation("summary_contradicts_review")
+    contradictions = summary_contradictions(summary, review_text)
+    if contradictions:
+        raise GuardrailViolation("summary_contradicts_review", "; ".join(contradictions))
     reply = result.suggested_reply.strip()
     check_reply_claims(reply, review_text)
     return result.model_copy(update={"summary": summary, "suggested_reply": reply})

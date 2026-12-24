@@ -111,6 +111,8 @@ FOREIGN_OBJECT = {  # "a foreign object"
     "முடி இருந்த": "a hair",
     "mudi irundh": "a hair",
     "mudi irunth": "a hair",
+    "hair irundh": "a hair",
+    "hair irunth": "a hair",
     "insect": "an insect",
     "பூச்சி": "an insect",
     "poochi": "an insect",
@@ -209,7 +211,15 @@ RAW_OR_SPOILED = {  # "spoiled or raw food"
     "pachaiya": "raw",
     "pachaya": "raw",
     "vegala": "undercooked",
+    "vekala": "undercooked",
+    "vegale": "undercooked",
+    "vekale": "undercooked",
+    "vegalai": "undercooked",
+    "vendhala": "undercooked",
+    "வேகல": "undercooked",
+    "venthala": "undercooked",
     "vegave illa": "undercooked",
+    "raw inside": "raw",
     "spoiled": "spoiled",
     "spoilt": "spoiled",
     "rotten": "spoiled",
@@ -306,6 +316,11 @@ NOT_RECEIVED = {  # "an order not received"
     "varave illa": "the order never arrived",
     "vandhave illa": "the order never arrived",
     "vanthave illa": "the order never arrived",
+    "order eh varala": "the order never arrived",
+    "order ae varala": "the order never arrived",
+    "order e varala": "the order never arrived",
+    "order varave": "the order never arrived",
+    "ஆர்டரே வரவில்லை": "the order never arrived",
 }
 # A missing side item is medium, not high ("The raita was missing"): these markers veto NOT_RECEIVED.
 SIDE_ITEM = [
@@ -618,7 +633,7 @@ def object_in_food(t: str) -> tuple[int, str, int] | None:
 # Refunds have a lifecycle: a completed refund is not a demand, a refused or still-missing one is.
 REFUND_MENTION = ["refund", "money back", "chargeback", "திருப்பித் தா", "திருப்பி தா", "பணத்தைத் திருப்பி",
                   "பணம் திரும்ப", "panam thirupi", "kaasu thirupi", "kaasu thirumbi", "panam thirumbi", "திருப்பித் தர",
-                  "திருப்பி தரு", "திருப்பித் தரு"]
+                  "திருப்பி தரு", "திருப்பித் தரு", "திரும்ப கிடை", "திரும்பக் கிடை"]
 REFUND_STATUS: list[tuple[str, list[str]]] = [  # first match wins, so unresolved cues come before completion cues
     ("partial", ["only half", "half my refund", "half the refund", "half of the refund", "partial refund",
                  "partially", "only part", "only some", "பாதி", "paadhi", "half thaan", "half dhaan"]),
@@ -757,22 +772,39 @@ def _veto(text: str, words: list[str]) -> bool:
     return any(w in text for w in words)
 
 
+TAMIL_OBJECT_PHRASE = {"plastic": "a piece of plastic", "glass": "glass", "hair": "a hair", "stone": "a stone",
+                      "insect": "an insect", "metal": "a piece of metal"}
+
+
 def high_signal(text: str) -> Signal | None:
     """The HIGH-urgency signal in a review, or None. `text` is the raw review; matching is case-insensitive."""
     t = f" {text.lower()} "
+    from app.ai import facts  # facts reads this module's word lists
+
     hits = [h for h in (affirmed(t, FOREIGN_OBJECT), object_in_food(t)) if h]
+    phrases = {**FOREIGN_OBJECT, **CONTEXT_OBJECTS}
+    # An object the customer only fears, saw last time or denies this time is not a current food-safety report.
+    hits = [h for h in hits
+            if facts.current_object_reported(text, facts.object_class(phrases[h[1]]) or "") is not False]
     if hits:
         found = min(hits)
-        return Signal("safety", "food_quality", {**FOREIGN_OBJECT, **CONTEXT_OBJECTS}[found[1]], found[0])
+        return Signal("safety", "food_quality", phrases[found[1]], found[0])
+    tamil = facts.tamil_object_reported(text)
+    if tamil:
+        return Signal("safety", "food_quality", TAMIL_OBJECT_PHRASE[tamil])
     allergy = allergy_signal(t)
     if allergy:
         return allergy
     hit3 = affirmed(t, ILLNESS)
     if hit3 and not (hit3[1] == "sick" and _veto(t, SICK_VETO)):
         return Signal("illness", "food_quality", ILLNESS[hit3[1]], hit3[0])
-    hit3 = affirmed(t, RAW_OR_SPOILED)
-    if hit3:
-        return Signal("spoiled", "food_quality", RAW_OR_SPOILED[hit3[1]], hit3[0])
+    own = [(m.start(), w) for w in RAW_OR_SPOILED for m in pattern(w).finditer(t)
+           if not negated(t, m.start(), m.end()) and not facts.hearsay(t, m.start())]
+    if own:
+        at, word = min(own)
+        return Signal("spoiled", "food_quality", RAW_OR_SPOILED[word], at)
+    if facts.NEEDS_COOKING.search(t):
+        return Signal("spoiled", "food_quality", "undercooked")
     hit = first(t, HYGIENE)
     if not hit and first(t, ["dirty", "அழுக்கு", "azhukku"]) and first(t, ["kitchen", "சமையலறை"]):
         hit = (0, "dirty kitchen")

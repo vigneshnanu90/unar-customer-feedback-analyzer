@@ -4,7 +4,7 @@ import queue
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Generic, TypeVar
 
 from pydantic import ValidationError
@@ -66,6 +66,7 @@ class Outcome(Generic[T]):
     error: str | None
     attempts: int
     elapsed_seconds: float = 0.0  # wall time across all attempts and backoff
+    rejections: list[str] = field(default_factory=list)  # guardrail reasons of attempts that were rejected
 
     @property
     def ok(self) -> bool:
