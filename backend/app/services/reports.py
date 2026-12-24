@@ -24,7 +24,7 @@ from app.services.metrics import between, load_frame, pct, summarize, week_start
 
 TIMEZONE = "Asia/Kolkata"
 # Bump when the insights prompt or WeeklyInsights schema changes: cached prose from an older prompt is not reused.
-PROMPT_VERSION = 1
+PROMPT_VERSION = 2
 
 MESSAGES = {
     "not_started": "Insights have not been generated for this week yet. The numbers shown are exact.",

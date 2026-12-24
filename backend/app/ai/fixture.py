@@ -20,6 +20,8 @@ from app.ai.aspects import fixture_aspects
 from app.ai.schemas import Action, ReviewAnalysis, Theme, WeeklyInsights
 from app.ai.signals import (
     ACTIONABLE,
+    ALLERGY,
+    CLAUSE_BREAK,
     CONTRAST,
     DELIVERY_PERSON,
     INEDIBLE,
@@ -35,7 +37,9 @@ from app.ai.signals import (
     dish,
     first,
     high_signal,
+    negated_claims,
     pattern,
+    refund_status,
 )
 
 REVIEW_BLOCK = re.compile(r"<review>\n?(.*?)\n?</review>", re.S)
@@ -238,10 +242,37 @@ def _the(text: str) -> str:
     return f"the {d}" if d else "the food"
 
 
+FOOD_PLACES = {"rice", "food", "meal", "meals", "curry", "gravy", "dal", "soup", "plate", "salad", "dessert",
+               "parcel", "order", "dish", "starter", "sweet", "bread", "sandwich", "pizza", "burger", "kurma"}
+WHERE = re.compile(r"\bin (?:the|my|our|his|her|their) ([a-z]+(?: [a-z]+)?)")
+
+
+def _where(text: str, at: int) -> str:
+    """Where a found object was: the dish named right after the evidence ("hidden in the rice"), else the dish the
+    review names, else "the food"."""
+    lowered = f" {text.lower()} "
+    if at >= 0:
+        m = WHERE.search(lowered, at, min(len(lowered), at + 80))
+        if m:
+            d = dish(m[1])
+            if d:
+                return f"the {d}"
+            word = m[1].split()[0]
+            if word in FOOD_PLACES:
+                return f"the {word}"
+    return _the(text)
+
+
 def _high_summary(signal: Signal, text: str, lowered: str) -> str:
     g, phrase = signal.group, signal.phrase
     if g == "safety":
-        return f"Customer found {phrase} in {_the(text)}."
+        return f"Customer found {phrase} in {_where(text, signal.at)}."
+    if g == "allergy":  # an instruction ignored; no reaction is claimed unless the customer reports one
+        return f"Customer reported {phrase}." if phrase.startswith("receiving") else f"Customer reported that {phrase}."
+    if g == "allergy_reaction":
+        return f"Customer reported {phrase} after eating {_the(text)}."
+    if g == "refund":
+        return f"Customer {phrase}."
     if g == "illness":
         return f"Customer reported {phrase} after eating {_the(text)}."
     if g == "spoiled":
@@ -262,6 +293,118 @@ def _high_summary(signal: Signal, text: str, lowered: str) -> str:
     return "Customer " + " and ".join(wants or ["is escalating the complaint"]) + "."
 
 
+# --- Mixed reviews: keep the complaint that follows (or precedes) the praise ---------------------------------------
+
+NUMBER_WORDS: dict[str, float] = {
+    "ஒன்றரை": 1.5, "onnara": 1.5, "one and a half": 1.5, "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4,
+    "five": 5, "oru": 1, "rendu": 2, "moonu": 3, "ஒரு": 1, "ஒன்று": 1, "இரண்டு": 2, "மூன்று": 3, "நான்கு": 4,
+    "நாற்பது": 40, "ஐம்பது": 50, "அறுபது": 60, "தொண்ணூறு": 90}
+DURATION = re.compile(
+    r"(\d+|" + "|".join(sorted(map(re.escape, NUMBER_WORDS), key=len, reverse=True)) + r")"
+    r"\s*(hours?|hrs?|minutes?|mins?|mani neram|nimisham|nimidam|மணி நேரம்|மணிநேரம்|நிமிட)")
+DELAY_CUE = ["took", "late", "delay", "after", "waited", "wait", "காத்திரு", "kaathiru", "wait panni", "aachu",
+             "aagiduchu", "achu", "ஆனது", "ஆயிற்று",
+             "delivery", "arrive", "came", "reach", "vandh", "வந்த", "வருவதற்கு", "டெலிவரி"]
+SPELLED = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five"}
+
+
+def _delay(lowered: str) -> str | None:
+    """A stated delivery time long enough to be a complaint (45 minutes or more), as an adjective: "90-minute",
+    "two-hour". Only a duration the customer states; no promised time is assumed."""
+    if not first(lowered, DELAY_CUE):
+        return None
+    for m in DURATION.finditer(lowered):
+        n = int(m[1]) if m[1].isdigit() else NUMBER_WORDS[m[1]]
+        hours = m[2].startswith(("hour", "hr", "mani", "மணி"))
+        if hours and n != int(n):  # one and a half hours is stated as minutes
+            return f"{int(n * 60)}-minute"
+        if (hours and n >= 1) or (not hours and n >= 45):
+            if hours:
+                return f"{SPELLED.get(int(n), int(n))}-hour"
+            return f"{int(n)}-minute"
+    return None
+
+
+def _article(adjective: str) -> str:
+    """ "an 80-minute", "an 11-minute", "an eight-hour", otherwise "a"."""
+    number = adjective.split("-", 1)[0]
+    return "an" if number[:1] in "aeiou8" or number in ("11", "18") else "a"
+
+
+def _spoken(adjective: str) -> str:
+    """ "90-minute" -> "90 minutes", "one-hour" -> "one hour", "two-hour" -> "two hours"."""
+    number, unit = adjective.rsplit("-", 1)
+    return f"{number} {unit}" if number in ("1", "one") else f"{number} {unit}s"
+
+
+PRAISE_TOPICS = [  # (topic words, what the customer praised)
+    (["food", "taste", "saapadu", "saappadu", "சாப்பாடு", "உணவு", "சுவை", "biryani", "dosa", "meal", "dish"],
+     "the food"),
+    (["delivery", "rider", "டெலிவரி"], "the delivery"),
+    (["packaging", "packing", "box", "பேக்கிங்"], "the packaging"),
+    (["staff", "waiter", "service", "server", "சர்வர்"], "the staff"),
+]
+PRAISE_WORDS = ["excellent", "amazing", "delicious", "tasty", "great", "good", "nalla", "super", "semma", "neat",
+                "fast", "quick", "on time", "friendly", "polite", "lovely", "superb", "அருமை", "சுவையாக", "நன்றாக"]
+
+
+def _praised(lowered: str) -> str | None:
+    for part in CLAUSE_BREAK.split(lowered):
+        clause = f" {part} "
+        if count(clause, PRAISE_WORDS) and not count(clause, NEGATIVE):
+            for words, label in PRAISE_TOPICS:
+                if first(clause, words):
+                    return label
+            if dish(clause):  # "Parotta semma", "Lovely dosa"
+                return "the food"
+    return None
+
+
+def _facts(lowered: str) -> list[tuple[str, str]]:
+    """Specific complaints stated in the review, as (category, phrase completing "reported ..."); actionable
+    complaints come first. A value judgement such as a small portion is kept for the summary only."""
+    facts: list[tuple] = []
+    d = _delay(lowered)
+    if d:
+        facts.append(("delivery", f"{_article(d)} {d} delivery time"))
+    if count(lowered, ["cold", "aari", "aaripoch", "ஆறிப்போ", "குளிர்ந்"]):
+        facts.append(("delivery", "that the food arrived cold"))  # label policy: cold on arrival is delivery
+    if count(lowered, ["missing", "காணவில்லை", "not in the bag", "item was not"]):
+        side = first(lowered, SIDE_ITEM)
+        thing = (dish(f" {side[1]} ") if side else None) or next(
+            (w for w in ("spoon", "cutlery", "fork", "napkin", "tissue", "straw") if pattern(w).search(lowered)), None)
+        facts.append(("delivery", f"a missing {thing}" if thing else "a missing item"))
+    if count(lowered, ["charged twice", "double charge", "duplicate charge", "rendu thadava"]):
+        facts.append(("price", "a duplicate charge"))
+    elif count(lowered, ["extra charge", "overcharg", "extra amount", "கூடுதல் கட்டணம்"]) or re.search(
+            r"charges?\W+(?:\w+\W+){0,2}extra|extra\W+(?:\w+\W+){0,2}charges?", lowered):
+        facts.append(("price", "an extra charge on the bill"))
+    if re.search(r"portion\w*\W+(?:\w+\W+){0,2}(?:small|less|tiny|little)|(?:small|tiny) portion|quantity kammi"
+                 r"|அளவு குறைவு", lowered):
+        facts.append(("price", "a small portion for the price", False))  # a value judgement, not an error
+    if count(lowered, ["leak", "spill", "கசிவு", "கசிந்", "சிந்தி"]):
+        facts.append(("packaging", "a leaking container"))
+    elif count(lowered, ["damaged", "crushed", "squashed", "torn", "broken box"]):
+        facts.append(("packaging", "damaged packaging"))
+    if count(lowered, ["rude", "shouted", "misbehav"]):
+        facts.append(("staff", f"rude behaviour from the {_role(lowered)}"))
+    return [f[:2] for f in sorted(facts, key=lambda f: len(f) == 3)]
+
+
+def _actionable(facts: list[tuple[str, str]]) -> bool:
+    return any(not f[1].startswith("a small portion") for f in facts)
+
+
+def _mixed(lowered: str) -> tuple[str, str, bool] | None:
+    """(category, summary, actionable) for a review that praises one thing and reports a specific complaint."""
+    praised, facts = _praised(lowered), _facts(lowered)
+    facts = [f for f in facts if not (praised == "the food" and f[0] == "food_quality")]
+    if not praised or not facts:
+        return None
+    said = " and ".join(f[1] for f in facts[:2])
+    return facts[0][0], f"Customer praised {praised} but reported {said}.", _actionable(facts)
+
+
 def _summary(category: str, sentiment: str, text: str, lowered: str, low_taste: bool) -> str:
     d = dish(text)
     if sentiment == "negative":
@@ -271,8 +414,10 @@ def _summary(category: str, sentiment: str, text: str, lowered: str, low_taste: 
             waited = count(lowered, ["hour", "hours", "minutes", "wait", "மணி நேரம்", "காத்திரு", "mani neram"])
             cold = count(lowered, ["cold", "soggy", "aari", "குளிர்ந்"])
             if waited:
+                d = _delay(lowered)
                 tail = ", and the food arrived cold." if cold else "."
-                return "Customer reported a long wait and a late delivery" + tail
+                took = f" ({_spoken(d)})" if d else ""
+                return "Customer reported a long wait and a late delivery" + took + tail
             return "Customer reported a late or poor delivery."
         if category == "price":
             if count(lowered, ["twice", "two times", "double", "duplicate", "இரண்டு முறை", "rendu thadava"]):
@@ -318,7 +463,16 @@ def _summary(category: str, sentiment: str, text: str, lowered: str, low_taste: 
 def classify_text(text: str, rating: int) -> ReviewAnalysis:
     lowered = f" {text.lower()} "
     language = detect_language(text)
-    sentiment = _sentiment(lowered, rating)
+    refund = refund_status(lowered)
+    # Words the customer denies are not complaints: drop negated claims ("no glass in the food") before scoring, and
+    # a refund that arrived is good news, not a complaint word.
+    denied = negated_claims(lowered)
+    scored = lowered
+    for lo, hi, _, _ in sorted(denied, reverse=True):
+        scored = scored[:lo] + " " * (hi - lo) + scored[hi:]
+    if refund == "completed":
+        scored = pattern("refund").sub(" ", scored)
+    sentiment = _sentiment(scored, rating)
     category, topic_score = _category(lowered, sentiment)
     signal = high_signal(text)
     low_taste = False
@@ -331,15 +485,53 @@ def classify_text(text: str, rating: int) -> ReviewAnalysis:
         # Label policy: taste preferences ("too sweet", "oily") are low urgency even when the review is negative.
         low_taste = (sentiment == "negative" and category == "food_quality" and bool(first(lowered, TASTE_PREFERENCE))
                      and not first(lowered, INEDIBLE))
-        actionable = sentiment == "neutral" and bool(first(lowered, ACTIONABLE))
+        mixed = _mixed(scored)
+        # Praise plus a stated, actionable complaint is mixed feedback.
+        if mixed and mixed[2] and rating <= 3 and sentiment != "negative":
+            sentiment = "neutral"
+        if mixed and mixed[2] and sentiment != "positive":  # the stated complaint owns the topic
+            category = mixed[0]
+        actionable = sentiment == "neutral" and (bool(first(lowered, ACTIONABLE)) or bool(mixed and mixed[2]))
         urgency = "medium" if (sentiment == "negative" and not low_taste) or actionable else "low"
-        summary = _summary(category, sentiment, text, lowered, low_taste)
+        summary = mixed[1] if mixed else _summary(category, sentiment, text, scored, low_taste)
+        if not mixed and sentiment == "negative" and summary in GENERIC_SUMMARIES:
+            facts = _facts(scored)
+            if facts:  # a specific stated complaint beats a generic sentence, and owns the topic
+                summary = "Customer reported " + " and ".join(f[1] for f in facts[:2]) + "."
+                category = facts[0][0]
+        if denied and not re.search(r"\w", scored):  # the review only denies a problem: say so, never the opposite
+            summary = _denial(denied[0][2], denied[0][3])
+        if refund == "completed" and sentiment != "negative":
+            category, summary = "price", "Customer confirmed that their refund was received."
+        elif first(lowered, ALLERGY) and not mixed:
+            category, summary = "food_quality", _allergy_note(lowered, sentiment)
     reply = REPLY["high"] if urgency == "high" else REPLY[sentiment]
     # model_validate keeps the Literal checks at runtime for the keyword-derived strings.
     return ReviewAnalysis.model_validate({
         "sentiment": sentiment, "category": category, "urgency": urgency, "language": language,
         "summary": summary, "suggested_reply": reply,
     })
+
+
+def _denial(group: str, phrase: str) -> str:
+    """The plain statement of a denied problem."""
+    bare = phrase.removeprefix("a ").removeprefix("an ")
+    if group == "spoiled":
+        return f"Customer said the food was not {bare}."
+    if group == "illness":
+        return f"Customer said they had no {bare} after eating."
+    return f"Customer said there was no {bare} in the food."
+
+
+GENERIC_SUMMARIES = {"Customer reported damaged or incomplete packaging.", "Customer reported a late or poor delivery.",
+                     "Customer was unhappy with the taste or quality of the food."}
+
+
+def _allergy_note(lowered: str, sentiment: str) -> str:
+    """An allergy mention that is not a HIGH finding: followed instructions, or a concern with no reaction."""
+    if sentiment == "positive":
+        return "Customer said their allergy instructions were followed."
+    return "Customer raised an allergy concern and did not report a reaction."
 
 
 def _fixture_classify(prompt: PromptValue) -> ReviewAnalysis:

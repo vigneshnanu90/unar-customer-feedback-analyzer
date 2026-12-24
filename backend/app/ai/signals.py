@@ -140,6 +140,19 @@ FOREIGN_OBJECT = {  # "a foreign object"
     "band-aid": "a bandage",
     "foreign object": "a foreign object",
     "foreign body": "a foreign object",
+    "staple pin": "a staple pin",
+    "stapler pin": "a staple pin",
+    "ஸ்டேப்ளர் பின்": "a staple pin",
+    "metal fragment": "a piece of metal",
+    "metal shard": "a piece of metal",
+    "sharp metal": "a piece of metal",
+    "glass fragment": "glass",
+    "broken plastic": "a piece of plastic",
+    "screw in": "a screw",
+    "a screw": "a screw",
+    "ஆணி": "a nail",
+    "இரும்புத் துண்டு": "a piece of metal",
+    "இரும்பு துண்டு": "a piece of metal",
 }
 ILLNESS = {  # "illness or an allergic reaction after eating"
     "vomit": "vomiting",
@@ -165,10 +178,8 @@ ILLNESS = {  # "illness or an allergic reaction after eating"
     "vayiru sari illa": "a stomach upset",
     "vayiru vali": "stomach pain",
     "vayitru vali": "stomach pain",
-    "allerg": "an allergic reaction",
-    "hives": "an allergic reaction",
-    "rash": "an allergic reaction",
-    "ஒவ்வாமை": "an allergic reaction",
+    "hives": "hives",
+    "rash": "a rash",
     "fever": "a fever",
     "காய்ச்சல்": "a fever",
     "kaichal": "a fever",
@@ -494,13 +505,252 @@ DELIVERY_PERSON = [
 ]
 
 
+# --- Claims in context: negation, ambiguous objects, refund status and allergy ----------------------------------
+#
+# A term is evidence only when the customer affirms it. "No glass in the food" mentions glass but reports none, so
+# presence claims (objects, illness, spoiled food, hygiene, reactions) are checked for a negation in their own
+# clause: English negators shortly before the term, Tamil and Tanglish negatives shortly after it. Clauses end at
+# punctuation and at contrast words, so "no glass, but I found a broken piece" still affirms the second claim.
+
+CLAUSE_BREAK = re.compile(
+    r"[.,;!?]|(?<![a-z])(?:but|however|although|though|whereas|aana|anaa|just)(?![a-z])|ஆனால்|ஆனா(?=\s)")
+NEG_BEFORE = re.compile(
+    r"(?<![a-z'])(?:no|not|never|without|zero|nothing|nor|free of|wasn'?t|weren'?t|isn'?t|aren'?t|didn'?t|"
+    r"did not|don'?t|doesn'?t|hasn'?t|haven'?t|hadn'?t)(?![a-z])")
+NEG_AFTER = ("free", "இல்லை", "இல்ல", "இல்லாம", "கிடையாது", "illa", "illai", "illama", "illave", "kidaiyathu", "kidayathu",
+             "kedaiyathu", "kedayathu", "kidaiyadhu", "kedaiyadhu")
+NEG_SUFFIX = ("வில்லை", "வில்ல", "aagala", "varala", "irukkala", "irundhala")
+NEG_WINDOW = 3  # words: "didn't find any glass" is negated; "could not believe there was glass" is not
+
+
+def clause_of(t: str, start: int, end: int) -> tuple[int, int]:
+    """Bounds of the clause holding t[start:end]."""
+    lo = max((m.end() for m in CLAUSE_BREAK.finditer(t, 0, start)), default=0)
+    m = CLAUSE_BREAK.search(t, end)
+    return lo, m.start() if m else len(t)
+
+
+def negated(t: str, start: int, end: int) -> bool:
+    """True when the claim at t[start:end] is negated inside its own clause."""
+    lo, hi = clause_of(t, start, end)
+    before = " ".join(t[lo:start].split()[-NEG_WINDOW:])
+    if NEG_BEFORE.search(before):
+        return True
+    after = t[end:hi].split()[:NEG_WINDOW]
+    return any(w.strip("'\"-") in NEG_AFTER or w.endswith(NEG_SUFFIX) for w in after)
+
+
+def affirmed(t: str, words: dict[str, str] | list[str]) -> tuple[int, str, int] | None:
+    """Earliest match that the customer affirms, as (start, term, end); negated mentions are skipped."""
+    best: tuple[int, str, int] | None = None
+    for w in words:
+        for m in pattern(w).finditer(t):
+            if not negated(t, m.start(), m.end()):
+                if best is None or m.start() < best[0]:
+                    best = (m.start(), w, m.end())
+                break
+    return best
+
+
+# Words that name a foreign object only in context ("a staple in the rice", not "rice is a staple food").
+CONTEXT_OBJECTS = {
+    "staple": "a staple pin",
+    "screw": "a screw",
+    "nail": "a nail",
+    "bolt": "a bolt",
+    "needle": "a needle",
+    "blade": "a blade",
+    "pin": "a pin",
+    "stone": "a stone",
+    "pebble": "a stone",
+    "glass": "glass",
+    "plastic": "a piece of plastic",
+    "metal": "a piece of metal",
+    "broken piece": "a broken fragment",
+    "sharp piece": "a sharp object",
+    "sharp object": "a sharp object",
+    "something sharp": "a sharp object",
+    "fragment": "a fragment",
+}
+IN_FOOD = [" in the ", " in my ", " in his ", " in her ", " in our ", " inside", "swallow", "bit into", "bite",
+           "chew", "hidden", "mixed in", "found", "irundhuchu", "irunthathu", "irundhudhu", "இருந்தது"]
+NOT_IN_FOOD = ["staple food", "staple diet", "staple of", "glass of", "glass door", "glass window", "glass bottle",
+               "glass jar", "glass table", "wine glass", "glasses", "outside", "on the box", "on the bag", "packet",
+               "nail polish", "pin code", "pincode", "upi pin", "pin number", "metal plate", "metal tumbler",
+               "metal spoon", "metal container", "plastic box", "plastic container", "plastic bag", "plastic cover",
+               "plastic spoon", "plastic packaging", "stone age", "kal dosa", "stone-ground"]
+
+
+PRESENCE_GROUPS = (("object", FOREIGN_OBJECT), ("illness", ILLNESS), ("spoiled", RAW_OR_SPOILED))
+
+
+def negated_claims(t: str) -> list[tuple[int, int, str, str]]:
+    """Presence claims the customer explicitly denies ("no glass", "not spoiled", "plastic illa"), as
+    (clause start, clause end, group, the phrase it would have produced)."""
+    found = []
+    for group, words in (*PRESENCE_GROUPS, ("object", CONTEXT_OBJECTS)):
+        for w, phrase in words.items():
+            for m in pattern(w).finditer(t):
+                if negated(t, m.start(), m.end()):
+                    lo, hi = clause_of(t, m.start(), m.end())
+                    found.append((lo, hi, group, phrase))
+    return found
+
+
+WHOLE_WORDS.update(w for w in CONTEXT_OBJECTS if " " not in w)  # "pin" is not "pink", "nail" is not "nailed it"
+
+
+def object_in_food(t: str) -> tuple[int, str, int] | None:
+    """An ambiguous object word affirmed in a clause that places it in the food and is not a known non-food use."""
+    best: tuple[int, str, int] | None = None
+    for w, _ in CONTEXT_OBJECTS.items():
+        for m in pattern(w).finditer(t):
+            lo, hi = clause_of(t, m.start(), m.end())
+            clause = f" {t[lo:hi]} "
+            if negated(t, m.start(), m.end()) or not first(clause, IN_FOOD) or any(v in clause for v in NOT_IN_FOOD):
+                continue
+            if best is None or m.start() < best[0]:
+                best = (m.start(), w, m.end())
+            break
+    return best
+
+
+# Refunds have a lifecycle: a completed refund is not a demand, a refused or still-missing one is.
+REFUND_MENTION = ["refund", "money back", "chargeback", "திருப்பித் தா", "திருப்பி தா", "பணத்தைத் திருப்பி",
+                  "பணம் திரும்ப", "panam thirupi", "kaasu thirupi", "kaasu thirumbi", "panam thirumbi", "திருப்பித் தர",
+                  "திருப்பி தரு", "திருப்பித் தரு"]
+REFUND_STATUS: list[tuple[str, list[str]]] = [  # first match wins, so unresolved cues come before completion cues
+    ("partial", ["only half", "half my refund", "half the refund", "half of the refund", "partial refund",
+                 "partially", "only part", "only some", "பாதி", "paadhi", "half thaan", "half dhaan"]),
+    ("refused", ["refused", "refuse", "denied", "rejected", "won't refund", "will not refund", "not refunding",
+                 "no refund", "மறுத்", "maruthu", "maruththu", "tharamaatt", "தரமாட்ட", "தரவில்லை", "tharala"]),
+    ("failed", ["reversed", "refund failed", "failed refund", "bounced", "cancelled the refund"]),
+    ("approved", ["approved", "initiated", "was processed", "been processed", "processing"]),
+    ("pending", ["still waiting", "waiting for", "not yet", "yet to", "still not", "not received", "haven't received",
+                 "have not received", "hasn't", "has not", "not reached", "not credited", "no update", "pending",
+                 "innum", "இன்னும்", "varala", "வரவில்லை", "வரலை", "not come", "never came", "kidaikala"]),
+    ("completed", ["came through", "received", "credited", "got my money back", "got the money back", "got my refund",
+                   "got the refund", "got it back", "refunded", "processed successfully", "arrived", "reached",
+                   "vandhuduchu", "vandhuruchu", "vandhachu", "vanthuchu", "vandhuchu", "vandhurichu", "vanthiruchu",
+                   "thirumbi vandh", "வந்துவிட்ட", "வந்தது", "கிடைத்த", "sorted", "resolved", "kidaichiduchu"]),
+]
+REFUND_PHRASE = {
+    "partial": "reported that only part of the refund arrived",
+    "refused": "reported that the refund was refused",
+    "failed": "reported that the refund failed or was reversed",
+    "approved": "reported that an approved refund has not reached them",
+    "pending": "is still waiting for a refund",
+}
+
+
+def refund_status(t: str) -> str | None:
+    """None when no refund is mentioned; otherwise the most serious stage the review describes, or "requested"."""
+    if not first(t, REFUND_MENTION):
+        return None
+    for status, cues in REFUND_STATUS:
+        if first(t, cues):
+            if status == "approved" and not first(t, dict(REFUND_STATUS)["pending"] + ["but"]):
+                return "completed" if first(t, ["successfully", "thank"]) else "approved"
+            return status
+    return "requested"
+
+
+# Allergies: an ignored allergy instruction is HIGH, but it is not a reaction unless the customer reports one.
+ALLERGY = ["allerg", "ஒவ்வாமை", "ovvamai"]
+ALLERGENS = {
+    "peanut": "peanut", "groundnut": "peanut", "verkadalai": "peanut", "kadalai": "peanut", "வேர்க்கடலை": "peanut",
+    "cashew": "cashew", "முந்திரி": "cashew", "mundhiri": "cashew", "munthiri": "cashew", "nut": "nut",
+    "gluten": "gluten", "dairy": "dairy", "lactose": "dairy", "egg": "egg", "shellfish": "shellfish",
+    "prawn": "prawn", "shrimp": "prawn", "sesame": "sesame", "soy": "soy",
+}
+REACTION = ["allergic reaction", "a reaction", "reacted", "itch", "swell", "swollen", "breathing", "breathless",
+            "throat", "hives", "rash", "arippu", "அரிப்பு", "வீக்கம்", "தடிப்பு", "மூச்சு", "moochu", "veekam"]
+ALLERGY_IGNORED = ["ignored", "ignore", "despite", "even though", "even after", "still added", "still put",
+                   "nobody mentioned", "no one mentioned", "not mentioned", "didn't mention", "did not mention",
+                   "didn't tell", "did not tell", "was in the", "were in the", "had cashew", "had peanut", "had nut",
+                   "sonnen", "sonnom", "solliyum", "sonnaalum", "irundhum", "irunthum", "கூறியும்", "சொல்லியும்",
+                   "சொன்னும்", "சேர்த்துள்ள", "சேர்த்திருந்த", "சேர்த்தனர்", "pottanga", "pottaanga", "add panni",
+                   "add pannitanga", "pottirukaanga"]
+ALLERGY_FOLLOWED = ["followed", "taken care", "took care", "careful", "respected", "honoured", "honored",
+                    "kept in mind", "as requested", "no issues", "no problem"]
+SYMPTOMS = {"itch": "itching", "arippu": "itching", "அரிப்பு": "itching", "swell": "swelling", "swollen": "swelling",
+            "veekam": "swelling", "வீக்கம்": "swelling", "rash": "a rash", "hives": "hives",
+            "breathing": "breathing trouble", "breathless": "breathing trouble", "moochu": "breathing trouble",
+            "மூச்சு": "breathing trouble"}
+AFTER_EATING = ["after eating", "after we ate", "after i ate", "after the meal", "after having", "saapitta",
+                "sapitta", "saaptathum", "saapta", "சாப்பிட்ட", "சாப்பிட்டதும்", "சாப்பிட்டபின்"]
+CONTRAST_YET = re.compile(r"(?<![a-z])(?:yet|but|still|aana|anaa|however)(?![a-z])|ஆனால்|ஆனா(?=\s)")
+NOT_EATEN = ["did not eat", "didn't eat", "did not have", "didn't have", "before eating", "before we ate",
+             "saapdala", "saapidala", "சாப்பிடவில்லை"]
+ASKED_WITHOUT = re.compile(r"(?:asked for no|asked for without|said no|told them no|without|no) ([a-z]+)")
+RELATIVE = {"my son": "their son's", "my daughter": "their daughter's", "my child": "their child's",
+            "my kid": "their child's", "my wife": "their wife's", "my husband": "their husband's",
+            "my mother": "their mother's", "my mom": "their mother's", "my father": "their father's",
+            "my dad": "their father's", "en paiyan": "their son's", "en ponnu": "their daughter's",
+            "என் மகன்": "their son's", "என் மகள்": "their daughter's"}
+
+
+def _allergen(t: str) -> str | None:
+    hit = first(t, ALLERGENS)
+    return ALLERGENS[hit[1]] if hit else None
+
+
+def allergy_signal(t: str) -> "Signal | None":
+    """An allergy finding: a customer-reported reaction, or an allergy instruction reported as ignored."""
+    allergy, allergen = first(t, ALLERGY), _allergen(t)
+    asked = next((m for m in ASKED_WITHOUT.finditer(t) if m[1].rstrip("s") in ALLERGENS), None)
+    if not (allergy or asked):
+        symptom = affirmed(t, SYMPTOMS)  # a reaction described without the word "allergy"
+        if symptom and first(t, AFTER_EATING) and not first(t, NOT_EATEN):
+            return Signal("allergy_reaction", "food_quality", SYMPTOMS[symptom[1]], symptom[0])
+        return None
+    reaction = affirmed(t, REACTION)
+    if reaction and not first(t, NOT_EATEN):
+        return Signal("allergy_reaction", "food_quality", "an allergic reaction", reaction[0])
+    if first(t, ALLERGY_FOLLOWED) and not first(t, ALLERGY_IGNORED):
+        return None
+    # "allergic to peanuts, yet the chutney was full of peanuts": the allergen named again after a contrast
+    named_again = bool(allergen) and any(
+        first(t[m.end():], [k for k, v in ALLERGENS.items() if v == allergen]) for m in CONTRAST_YET.finditer(t))
+    # "I said no peanuts ... the poriyal was full of peanuts": an allergen asked away, then affirmed as present
+    served_anyway = asked is not None and _affirmed_after(t, asked.end(), ALLERGENS[asked[1].rstrip("s")])
+    if allergy and (first(t, ALLERGY_IGNORED) or named_again or served_anyway) and not first(t, NOT_EATEN):
+        whose = next((v for k, v in RELATIVE.items() if k in t), "their")
+        kind = f"{allergen} allergy" if allergen else "allergy"
+        return Signal("allergy", "food_quality", f"{whose} {kind} instruction was ignored", allergy[0])
+    if asked and served_anyway and not first(t, NOT_EATEN):
+        item = ALLERGENS[asked[1].rstrip("s")]
+        return Signal("allergy", "food_quality", f"receiving {item}s despite asking for none", asked.start())
+    return None
+
+
+SERVED_PRONOUN = re.compile(
+    r"(?:full of|loaded with|topped with|had|with|added|put|contained|contains)\s+(?:them|it)\b")
+
+
+def _affirmed_after(t: str, start: int, allergen: str) -> bool:
+    """The allergen is named again after `start` ("full of peanuts", or "full of them") and that mention is not
+    negated ("no cashews at all")."""
+    m = SERVED_PRONOUN.search(t, start)
+    if m and not negated(t, m.start(), m.end()):
+        return True
+    words = [k for k, v in ALLERGENS.items() if v == allergen]
+    for w in words:
+        for m in pattern(w).finditer(t, start):
+            if not negated(t, m.start(), m.end()):
+                return True
+    return False
+
+
 @dataclass(frozen=True)
 class Signal:
-    """A HIGH-urgency finding: the policy group, the topic it implies and the English phrase for the summary."""
+    """A HIGH-urgency finding: the policy group, the topic it implies, the English phrase for the summary and
+    where the evidence starts in the lower-cased text (-1 when not tied to one place)."""
 
     group: str
     category: str
     phrase: str
+    at: int = -1
 
 
 def _veto(text: str, words: list[str]) -> bool:
@@ -510,15 +760,19 @@ def _veto(text: str, words: list[str]) -> bool:
 def high_signal(text: str) -> Signal | None:
     """The HIGH-urgency signal in a review, or None. `text` is the raw review; matching is case-insensitive."""
     t = f" {text.lower()} "
-    hit = first(t, FOREIGN_OBJECT)
-    if hit:
-        return Signal("safety", "food_quality", FOREIGN_OBJECT[hit[1]])
-    hit = first(t, ILLNESS)
-    if hit and not (hit[1] == "sick" and _veto(t, SICK_VETO)):
-        return Signal("illness", "food_quality", ILLNESS[hit[1]])
-    hit = first(t, RAW_OR_SPOILED)
-    if hit:
-        return Signal("spoiled", "food_quality", RAW_OR_SPOILED[hit[1]])
+    hits = [h for h in (affirmed(t, FOREIGN_OBJECT), object_in_food(t)) if h]
+    if hits:
+        found = min(hits)
+        return Signal("safety", "food_quality", {**FOREIGN_OBJECT, **CONTEXT_OBJECTS}[found[1]], found[0])
+    allergy = allergy_signal(t)
+    if allergy:
+        return allergy
+    hit3 = affirmed(t, ILLNESS)
+    if hit3 and not (hit3[1] == "sick" and _veto(t, SICK_VETO)):
+        return Signal("illness", "food_quality", ILLNESS[hit3[1]], hit3[0])
+    hit3 = affirmed(t, RAW_OR_SPOILED)
+    if hit3:
+        return Signal("spoiled", "food_quality", RAW_OR_SPOILED[hit3[1]], hit3[0])
     hit = first(t, HYGIENE)
     if not hit and first(t, ["dirty", "அழுக்கு", "azhukku"]) and first(t, ["kitchen", "சமையலறை"]):
         hit = (0, "dirty kitchen")
@@ -550,12 +804,16 @@ def high_signal(text: str) -> Signal | None:
     if hit:
         category = "delivery" if first(t, DELIVERY_PERSON) else "staff"
         return Signal("abuse", category, ABUSE[hit[1]])
-    hit = first(t, ESCALATION)
+    refund = refund_status(t)
+    if refund in REFUND_PHRASE:  # a refund still outstanding, refused, partial or reversed is an escalation
+        return Signal("refund", "price", REFUND_PHRASE[refund])
+    terms = {k: v for k, v in ESCALATION.items() if refund != "completed" or v != "a refund"}
+    hit = first(t, terms)
     if hit and not _veto(t, ESCALATION_VETO):
         # The topic is what the escalation is about; the classifier fills it in (a bare refund demand is price).
         food_safety = any(ESCALATION[w] == "a food safety complaint" and pattern(w).search(t) for w in ESCALATION)
         category = "food_quality" if food_safety else ""
-        return Signal("escalation", category, ESCALATION[hit[1]])
+        return Signal("escalation", category, terms[hit[1]])
     return None
 
 
