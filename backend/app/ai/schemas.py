@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 Sentiment = Literal["positive", "neutral", "negative"]
 Category = Literal["food_quality", "delivery", "price", "staff", "packaging", "app"]
@@ -43,6 +43,13 @@ class ReviewAnalysis(BaseModel):
         min_length=20, max_length=900,
         description="Polite English reply for a human to review. No refund promises, no claims of completed action.",
     )
+    # Not part of the model's output schema: set by the application when it replaced an unsafe suggested reply.
+    _reply_replaced: bool = PrivateAttr(default=False)
+
+    @property
+    def reply_replaced(self) -> bool:
+        """True when `suggested_reply` is Unar's safe reply, not the model's own (which broke a reply rule)."""
+        return self._reply_replaced
     aspects: list[Aspect] = Field(
         default_factory=list, max_length=6,
         description="Optional: every topic the review mentions (at most one per category), each with its own "

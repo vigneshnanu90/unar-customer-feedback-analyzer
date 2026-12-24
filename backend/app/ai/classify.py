@@ -35,7 +35,9 @@ def guard_review(result: ReviewAnalysis) -> ReviewAnalysis:
         if str(exc) != "reply_promises_or_claims_action":
             raise
         log.info("suggested reply rejected by guardrail; using the safe reply")
-        return check_review_analysis(result.model_copy(update={"suggested_reply": SAFE_REPLY}))
+        safe = check_review_analysis(result.model_copy(update={"suggested_reply": SAFE_REPLY}))
+        safe._reply_replaced = True
+        return safe
 
 
 def _coerce(raw: Any) -> ReviewAnalysis:

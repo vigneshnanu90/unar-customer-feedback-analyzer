@@ -38,8 +38,14 @@ def call_with_timeout(fn: Callable[[], T], timeout: float) -> T:
     raise value  # type: ignore[misc]
 
 
+# Client-library timeouts that are not Python TimeoutErrors (OpenAI SDK, httpx, Google API core).
+TIMEOUT_CLASS_NAMES = frozenset({"APITimeoutError", "TimeoutException", "ReadTimeout", "ConnectTimeout",
+                                 "WriteTimeout", "PoolTimeout", "DeadlineExceeded"})
+
+
 def error_code(exc: BaseException) -> str:
-    if isinstance(exc, (AttemptTimeout, TimeoutError)):
+    if isinstance(exc, (AttemptTimeout, TimeoutError)) or any(
+            c.__name__ in TIMEOUT_CLASS_NAMES for c in type(exc).__mro__):
         return "timeout"
     status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
     text = f"{type(exc).__name__} {exc}".lower()
@@ -59,6 +65,7 @@ class Outcome(Generic[T]):
     value: T | None
     error: str | None
     attempts: int
+    elapsed_seconds: float = 0.0  # wall time across all attempts and backoff
 
     @property
     def ok(self) -> bool:
@@ -75,13 +82,14 @@ def run_bounded(
 ) -> Outcome[T]:
     """One initial attempt plus `retries` retries. Every failure kind is retried; then gives up."""
     last = "provider_error"
+    started = time.monotonic()
     for n in range(retries + 1):
         try:
-            return Outcome(call_with_timeout(attempt, timeout), None, n + 1)
+            return Outcome(call_with_timeout(attempt, timeout), None, n + 1, time.monotonic() - started)
         except Exception as exc:
             last = error_code(exc)
             if last == "cost_ceiling":  # deterministic and nothing was sent: retrying cannot help
-                return Outcome(None, last, n + 1)
+                return Outcome(None, last, n + 1, time.monotonic() - started)
             if n < retries and backoff > 0:
                 sleep(backoff * (2**n))
-    return Outcome(None, last, retries + 1)
+    return Outcome(None, last, retries + 1, time.monotonic() - started)

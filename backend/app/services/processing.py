@@ -305,6 +305,10 @@ def process_once(factory: sessionmaker[Session], settings: Settings | None = Non
             if outcome is None:
                 skipped.append(row.id)
                 continue
+            if not outcome.ok:
+                # The evidence for a failed review: which row, why, how many attempts and how long it took.
+                log.warning("review row %s failed: %s after %d attempt(s) in %.1fs", row.id, outcome.error,
+                            outcome.attempts, outcome.elapsed_seconds)
             if not persist_outcome(db, row, token, outcome):
                 log.info("result for row %s discarded: ownership lost, or analysis deleted or finished", row.id)
         released = release_rows(db, token, skipped)
