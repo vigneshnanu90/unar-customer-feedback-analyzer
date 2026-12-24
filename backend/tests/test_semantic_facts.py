@@ -18,6 +18,7 @@ from app.ai.guards import GuardrailViolation
 from app.ai.prompts import CLASSIFY_SYSTEM
 from app.ai.providers import Provider
 from app.ai.schemas import ReviewAnalysis, ReviewInput
+from app.ai.signals import high_signal
 from app.config import Settings
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -249,6 +250,10 @@ BAD = {"sentiment": "negative", "category": "food_quality", "urgency": "high", "
 GOOD = {**BAD, "summary": "Customer reported that the chicken in the biryani was undercooked and raw inside."}
 
 
+UNDERCOOKED_REJECTION = ("summary_contradicts_review (undercooked food reported as missing; "
+                         "undercooked food reported as spoiled)")
+
+
 def item(text: str, rid: str = "MC-1") -> ReviewInput:
     return ReviewInput(review_id=rid, platform="Swiggy", rating=1, review_text=text)
 
@@ -258,8 +263,8 @@ def test_a_contradicting_summary_is_retried_then_kept_only_when_faithful(caplog)
     with caplog.at_level(logging.INFO, logger="unar.ai"):
         outcome = classify_batch([item(SE_TG_15)], provider, FAST)[0]
     assert outcome.ok and outcome.value.summary == GOOD["summary"] and calls["n"] == 2
-    assert outcome.rejections == ["summary_contradicts_review"]
-    assert "review MC-1: guardrail rejected 1 attempt(s): summary_contradicts_review" in caplog.text
+    assert outcome.rejections == [UNDERCOOKED_REJECTION]  # the rule's code and which part of it, in fixed words
+    assert f"review MC-1: guardrail rejected 1 attempt(s): {outcome.rejections[0]}" in caplog.text
     assert SE_TG_15 not in caplog.text  # review text is never logged
 
 
@@ -267,7 +272,7 @@ def test_a_summary_that_keeps_contradicting_fails_safely_and_is_not_stored():
     provider, _calls = scripted([BAD])
     outcome = classify_batch([item(SE_TG_15)], provider, FAST)[0]
     assert not outcome.ok and outcome.error == "guardrail" and outcome.attempts == 3
-    assert outcome.rejections == ["summary_contradicts_review"] * 3
+    assert outcome.rejections == [UNDERCOOKED_REJECTION] * 3
 
 
 def test_language_and_urgency_corrections_keep_the_models_own_answer(caplog):
@@ -391,3 +396,73 @@ def test_worker_log_corrections_are_parsed_without_review_text():
     assert found["SE-TG-05"]["corrections"] == {"language": "Tamil", "urgency": "low"}
     assert found["SE-TG-15"]["rejections"] == ["summary_contradicts_review"]
     assert found["SM-TG-03"]["corrections"] == {"language": "Tamil"}
+
+
+# Found by the PR #9 live runs (reports/quality/live/*-multilingual-challenge, *-semantics); fixed after them.
+
+def test_text_with_any_tamil_script_is_tamil_as_the_label_policy_says():
+    from app.ai.guards import language_from_script
+    assert language_from_script("Tanglish", "Biryani super, ஆனால் chicken வேகல.") == "Tamil"  # MC-MX-01
+    assert language_from_script("Tanglish", "Food la பிளாஸ்டிக் illa, taste nalla irundhuchu.") == "Tamil"
+    assert language_from_script("English", "Refund இன்னும் varala.") == "Tamil"
+    assert language_from_script("Tamil", "Chicken vegala.") == "Tanglish"
+    assert language_from_script("English", "The rice was cold.") == "English"
+
+
+@pytest.mark.parametrize("text", [
+    "Chicken vegala nu friends sonnaanga, aana enakku nalla vendhu thaan irundhuchu.",  # MC-TG-19
+    "My friend said the chicken was raw, but mine was perfect.",
+    "Chicken raw nu yaaro sonnanga, enakku nalla irundhuchu.",
+])
+def test_what_someone_else_said_is_not_the_customers_own_undercooked_report(text):
+    assert high_signal(text) is None
+
+
+@pytest.mark.parametrize("text", [
+    "My friend said the chicken was raw, and mine was raw too.",
+    "Biryani super, ஆனால் chicken வேகல.",
+    "Chicken vegala.",
+])
+def test_the_customers_own_undercooked_report_is_still_high(text):
+    assert high_signal(text) is not None
+
+
+def test_raw_inside_without_proper_cooking_is_not_reported_as_missing():
+    review = "Biriyani la chicken vekala, ulla pachaiya irundhuchu."
+    assert summary_contradictions("Customer reported the chicken was raw inside, without proper cooking.", review) == []
+    assert summary_contradictions("Customer reported there was no chicken in the biryani.", review) == [
+        "undercooked food reported as missing"]
+
+
+def test_an_uncertain_object_may_be_reported_but_never_reported_absent():
+    review = "உணவில் பிளாஸ்டிக் இல்லை என்று சொல்ல முடியாது, ஒரு சிறிய துண்டு போல ஏதோ தெரிந்தது."  # MC-TA-08
+    assert summary_contradictions("Customer reported a small piece that may be plastic in the food.", review) == []
+    assert summary_contradictions("Customer reported finding a small piece of plastic in the food.", review) == []
+    assert summary_contradictions("Customer confirmed there was no plastic in the food.", review)
+    # A denied or past object stays rejected when reported as found now.
+    assert summary_contradictions("Customer found plastic in the food.", "Food la plastic illa, rice vegala.")
+    assert summary_contradictions("Customer found a stone in the meals.",
+                                  "Last time kal irundhuchu, indha time nalla irundhuchu.")
+
+
+def test_a_rejection_detail_names_object_classes_and_rules_only():
+    from app.ai.guards import GuardrailViolation, check_review_analysis
+    from app.ai.schemas import ReviewAnalysis
+    review = "Food la plastic illa, aana rice konjam vegala."
+    bad = ReviewAnalysis(sentiment="negative", category="food_quality", urgency="high", language="Tanglish",
+                         summary="Customer found plastic in the rice.", suggested_reply=REPLY)
+    with pytest.raises(GuardrailViolation) as exc:
+        check_review_analysis(bad, review)
+    assert str(exc.value) == "summary_contradicts_review"
+    assert exc.value.detail == "plastic: the review does not report it in this order"
+    assert review not in exc.value.detail and bad.summary not in exc.value.detail
+
+
+def test_a_predeclared_recheck_keeps_only_the_named_cases_in_dataset_order():
+    import ai_eval
+    cases = ai_eval.cases_for("multilingual-challenge")
+    picked, suffix = ai_eval.only_cases(cases, ["x", "--cases", "MC-TA-08,MC-TG-19"])
+    assert [c.case_id for c in picked] == ["MC-TG-19", "MC-TA-08"] and suffix == "-recheck"
+    assert ai_eval.only_cases(cases, ["x"]) == (cases, "")
+    with pytest.raises(SystemExit):
+        ai_eval.only_cases(cases, ["--cases=MC-TG-19,SE-TG-15"])  # not in this dataset

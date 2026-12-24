@@ -192,9 +192,12 @@ SPOILED = re.compile(
     r"expired|fungus|mou?ld\w*|kettu|kettupoch\w*|pulichu|pulichi|naaththam|naatram|naaram|ooshi|oosi)(?![a-z])"
     r"|கெட்டு|நாற்ற|புளித்|பூஞ்சை|வாசனை|ஊசி")
 
-S_MISSING = re.compile(r"\b(?:missing|not included|was not added|were not added|left out|omitted|absent|"
-                       r"did not (?:include|contain|have)|didn'?t (?:include|contain|have)|there was no|"
-                       r"there were no|had no|with no|without)\b")
+# "No" or "without" says an item was missing only before a food word: "raw inside, without proper cooking" does not.
+S_MISSING = re.compile(r"\b(?:missing|not included|was not added|were not added|left out|omitted|"
+                       r"did not (?:include|contain)|didn'?t (?:include|contain)|"
+                       r"(?:there was no|there were no|had no|with no|without|no)\s+(?:\w+\s+){0,2}?"
+                       r"(?:chicken|mutton|meat|egg|fish|prawn|paneer|rice|biryani|biriyani|gravy|curry|pieces?|"
+                       r"items?|dish|food|starter|side))\b")
 S_SPOILED = re.compile(r"\b(?:spoiled|spoilt|rotten|stale|gone bad|went bad|gone off|expired|mou?ldy)\b")
 S_UNDERCOOKED = re.compile(r"\b(?:undercooked|under-cooked|not cooked|uncooked|raw|half-cooked|half cooked|"
                            r"not (?:fully|properly|well) cooked|more cooking|cooked more|not cooked through)\b")
@@ -212,6 +215,19 @@ def food_state(review_text: str) -> set[str]:
     if NEEDS_COOKING.search(t):
         found.add("undercooked")
     return found
+
+
+# What someone else said ("chicken vegala nu friends sonnaanga", "my friend said it was raw") is not the customer's
+# own report.
+HEARSAY = re.compile(r"(?<![a-z])(?:nu|nnu)\s+(?:\w+\s+)?(?:sonn\w*|solli\w*|kett\w*)|(?<![a-z])(?:they|friends?|"
+                     r"others|people|someone)\s+(?:said|say|says|told)(?![a-z])|என்று\s*சொன்ன|னு\s*சொன்ன")
+
+
+def hearsay(text: str, at: int) -> bool:
+    """True when the clause around position `at` reports what someone else said."""
+    lo = max((m.end() for m in REVIEW_CLAUSE.finditer(text, 0, at)), default=0)
+    m = REVIEW_CLAUSE.search(text, at)
+    return bool(HEARSAY.search(text[lo:m.start() if m else len(text)]))
 
 
 def object_class(phrase: str) -> str | None:
@@ -258,8 +274,10 @@ def summary_contradictions(summary: str, review_text: str | None) -> list[str]:
         r = review.get(m.cls)
         if not r:
             continue  # not judged here: the review's wording may simply be outside this vocabulary
-        if m.status == "affirmed" and not r & {"affirmed", "other"}:
-            reasons.append(f"{m.cls}: the review does not report it in this order")  # denied, feared or past
+        if m.status == "affirmed" and not r & {"affirmed", "other"} and r & {"denied", "past"}:
+            # Denied or only in the past. A review that is merely uncertain ("can't say there was no plastic")
+            # may be summarised as a report or as uncertain, never as absence (below).
+            reasons.append(f"{m.cls}: the review does not report it in this order")
         elif m.status == "denied" and "denied" not in r:
             reasons.append(f"{m.cls}: the review does not deny it")
     state = food_state(review_text)

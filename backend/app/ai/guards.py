@@ -47,20 +47,25 @@ WORD = re.compile(r"[a-z]+")
 
 
 class GuardrailViolation(ValueError):
-    """Model output parsed but broke a content rule."""
+    """Model output parsed but broke a content rule. `str()` is the rule's code; `detail` may say which part of it
+    (fixed phrases only, never customer or model text)."""
+
+    def __init__(self, code: str, detail: str = "") -> None:
+        super().__init__(code)
+        self.detail = detail
 
 
 def language_from_script(language: str, review_text: str | None) -> str:
     """The prompt defines Tamil as Tamil script and Tanglish as Latin letters. Enforce that definition: a review
     with no Tamil-script letters is not `Tamil` (the model judged it Tamil, so it is romanised Tamil: `Tanglish`),
-    and one written mostly in Tamil script is not `Tanglish` or `English`. Mixed scripts keep the model's label."""
+    and, as the label policy says, text containing Tamil script is Tamil, even with English or romanised words."""
     if not review_text:
         return language
     letters = [ch for ch in review_text if ch.isalpha()]
     share = len(TAMIL.findall(review_text)) / len(letters) if letters else 0.0
     if language == "Tamil" and share == 0.0 and letters:
         return "Tanglish"
-    if language in ("Tanglish", "English") and share >= 0.5:
+    if language in ("Tanglish", "English") and share > 0.0:
         return "Tamil"
     return language
 
@@ -83,8 +88,9 @@ def check_review_analysis(result: ReviewAnalysis, review_text: str | None = None
         raise GuardrailViolation("summary_not_one_sentence")
     if len(summary.split()) > 40:
         raise GuardrailViolation("summary_too_long")
-    if summary_contradictions(summary, review_text):
-        raise GuardrailViolation("summary_contradicts_review")
+    contradictions = summary_contradictions(summary, review_text)
+    if contradictions:
+        raise GuardrailViolation("summary_contradicts_review", "; ".join(contradictions))
     reply = result.suggested_reply.strip()
     check_reply_claims(reply, review_text)
     return result.model_copy(update={"summary": summary, "suggested_reply": reply})

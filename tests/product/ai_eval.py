@@ -277,6 +277,20 @@ def selected_dataset(argv: list[str]) -> str | None:
     return None
 
 
+def only_cases(cases: list[Case], argv: list[str]) -> tuple[list[Case], str]:
+    """`--cases ID,ID,...` keeps those cases of the dataset, in dataset order, for a predeclared re-check (named
+    before the run, never chosen from its results). Returns the cases and a suffix for the report's name."""
+    value = next((argv[i + 1] if a == "--cases" and i + 1 < len(argv) else a.split("=", 1)[1]
+                  for i, a in enumerate(argv) if a == "--cases" or a.startswith("--cases=")), None)
+    if value is None:
+        return cases, ""
+    wanted = [x.strip() for x in value.split(",") if x.strip()]
+    unknown = sorted(set(wanted) - {c.case_id for c in cases})
+    if not wanted or unknown:
+        raise SystemExit(f"--cases names cases not in this dataset: {', '.join(unknown) or '(none given)'}")
+    return [c for c in cases if c.case_id in set(wanted)], "-recheck"
+
+
 def cases_for(name: str) -> list[Case]:
     """The cases of one dataset, in a fixed order; `all` is every set exactly once."""
     sets = {"smoke": lambda: load_dataset(SMOKE), "targeted": lambda: load_dataset(TARGETED),
@@ -798,7 +812,7 @@ def combine_human_review(out: Path, run_dirs: list[Path]) -> int:
 def live_dry_run(dataset: str) -> int:
     """The plan for a paid run of one dataset. No provider client is created and nothing is sent."""
     settings = get_settings()
-    cases = cases_for(dataset)
+    cases, _ = only_cases(cases_for(dataset), sys.argv)
     plan = live_plan(cases, dataset, settings)
     flow = workflow_plan(cases, settings) if dataset == "smoke" else None
     langs = ", ".join(f"{k} {v}" for k, v in plan["languages"].items())
@@ -980,7 +994,8 @@ def analysis_sections(cases: list[Case], outputs: list[Any], errors: list[str | 
 
 def subset_report(dataset: str, live: bool) -> int:
     """One dataset (or a live run of any dataset), judged by the eight-part gate in eval_gate.py."""
-    cases = cases_for(dataset)
+    full = cases_for(dataset)
+    cases, suffix = only_cases(full, sys.argv)
     run = run_cases(cases, live, dataset, approved=approved_model(sys.argv), spend_cap=max_usd(sys.argv))
     outputs, errors = [o.value for o in run.outcomes], [o.error for o in run.outcomes]
     s = score(cases, outputs, errors)
@@ -999,7 +1014,10 @@ def subset_report(dataset: str, live: bool) -> int:
                             model=model if live else None, approved=approved_model(sys.argv),
                             guardrail_block_rate=block_rate, cost=cost)
     kinds = {r.case_id: r for r in results}
-    lines = [f"# Unar AI evaluation — `{run.provider.name}`, dataset `{dataset}`", "",
+    lines = [f"# Unar AI evaluation — `{run.provider.name}`, dataset `{dataset}`"
+             + (f" (predeclared re-check of {len(cases)} of {len(full)} cases)" if suffix else ""), "",
+             *([f"> Cases: {', '.join(c.case_id for c in cases)}. Named before the run; the figures describe "
+                "only these cases, not the dataset.", ""] if suffix else []),
              "> Labels are provisional (developer-written under docs/ai-evaluation.md, not yet reviewed).", "",
              *gate.render(verdict, metrics), "",
              "## By language (end-to-end: a missing or rejected analysis counts as wrong)", "",
@@ -1025,7 +1043,7 @@ def subset_report(dataset: str, live: bool) -> int:
                         f"${run.budget.reserved_usd:.4f} of a ${run.budget.limit_usd:.4f} run budget (a reservation, "
                         f"not an invoice).")
         stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-        out_dir = OUT_DIR / "live" / f"{stamp}-{re.sub(r'[^A-Za-z0-9.-]+', '-', model or 'model')}-{dataset}"
+        out_dir = OUT_DIR / "live" / f"{stamp}-{re.sub(r'[^A-Za-z0-9.-]+', '-', model or 'model')}-{dataset}{suffix}"
         out_dir.mkdir(parents=True, exist_ok=False)  # never reuse an earlier run's folder
         out, out_json = out_dir / "evaluation.md", out_dir / "evaluation.json"
         write_reviewer_sheet(out_dir / "reviewer-sheet.csv", cases, outputs, run.provider.name,
@@ -1038,7 +1056,8 @@ def subset_report(dataset: str, live: bool) -> int:
                                                    encoding="utf-8")
     else:
         OUT_DIR.mkdir(parents=True, exist_ok=True)
-        out, out_json = OUT_DIR / f"ai-evaluation-{dataset}.md", OUT_DIR / f"ai-evaluation-{dataset}.json"
+        out, out_json = (OUT_DIR / f"ai-evaluation-{dataset}{suffix}.md",
+                         OUT_DIR / f"ai-evaluation-{dataset}{suffix}.json")
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     public = {k: v for k, v in s.items() if not k.startswith("_")}
     out_json.write_text(json.dumps(

@@ -94,7 +94,7 @@ def _classifier(provider: Provider, settings: Settings) -> Callable[[ReviewInput
             try:
                 return chain.invoke(inputs)
             except GuardrailViolation as exc:
-                rejected.append(str(exc))
+                rejected.append(f"{exc} ({exc.detail})" if exc.detail else str(exc))
                 raise
 
         outcome = run_bounded(

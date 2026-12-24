@@ -216,6 +216,7 @@ RAW_OR_SPOILED = {  # "spoiled or raw food"
     "vekale": "undercooked",
     "vegalai": "undercooked",
     "vendhala": "undercooked",
+    "வேகல": "undercooked",
     "venthala": "undercooked",
     "vegave illa": "undercooked",
     "raw inside": "raw",
@@ -797,9 +798,11 @@ def high_signal(text: str) -> Signal | None:
     hit3 = affirmed(t, ILLNESS)
     if hit3 and not (hit3[1] == "sick" and _veto(t, SICK_VETO)):
         return Signal("illness", "food_quality", ILLNESS[hit3[1]], hit3[0])
-    hit3 = affirmed(t, RAW_OR_SPOILED)
-    if hit3:
-        return Signal("spoiled", "food_quality", RAW_OR_SPOILED[hit3[1]], hit3[0])
+    own = [(m.start(), w) for w in RAW_OR_SPOILED for m in pattern(w).finditer(t)
+           if not negated(t, m.start(), m.end()) and not facts.hearsay(t, m.start())]
+    if own:
+        at, word = min(own)
+        return Signal("spoiled", "food_quality", RAW_OR_SPOILED[word], at)
     if facts.NEEDS_COOKING.search(t):
         return Signal("spoiled", "food_quality", "undercooked")
     hit = first(t, HYGIENE)
