@@ -12,7 +12,8 @@ import threading
 import time
 
 from app import db as dbmod
-from app.config import get_settings
+from app.config import Settings, get_settings
+from app.email import configuration_problems
 from app.services.processing import process_once
 from app.services.report_jobs import process_report_once
 from app.services.retention import purge_expired
@@ -22,12 +23,24 @@ log = logging.getLogger("unar.worker")
 PURGE_EVERY_SECONDS = 3600
 
 
+def email_status(settings: Settings) -> str:
+    """One line for the worker log: provider, scheduled sending and readiness (setting names only, no values)."""
+    problems = configuration_problems(settings)
+    scheduled = "on" if settings.scheduled_email_enabled else "off"
+    if settings.email_provider == "disabled":
+        return "provider=disabled (no email is sent" + (
+            "; UNAR_SCHEDULED_EMAIL_ENABLED has no effect)" if settings.scheduled_email_enabled else ")")
+    state = "ready" if not problems else "not ready: " + "; ".join(problems)
+    return f"provider={settings.email_provider} scheduled={scheduled} {state}"
+
+
 def run(stop: threading.Event) -> None:
     settings = get_settings()
     factory = dbmod.session_factory()
     last_purge = 0.0
     log.info("worker started (provider=%s, batch=%s, concurrency=%s)", settings.ai_provider, settings.ai_batch_size,
              settings.ai_max_concurrency)
+    log.info("email: %s", email_status(settings))
     while not stop.is_set():
         try:
             if time.monotonic() - last_purge > PURGE_EVERY_SECONDS:

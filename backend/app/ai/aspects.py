@@ -82,7 +82,7 @@ def _trim(clause: str) -> str:
 
 def fixture_aspects(text: str, rating: int) -> list[Aspect]:
     """Demo provider: one aspect per clause that names a category, sentiment from that clause's own words."""
-    from app.ai.fixture import KEYWORDS, NEGATIVE, POSITIVE, PRIORITY, _has  # local: fixture imports this module
+    from app.ai.fixture import KEYWORDS, NEGATIVE, POSITIVE, PRIORITY, _delay, _has  # local: fixture imports this
 
     found: dict[str, Aspect] = {}
     for clause in clauses(text):
@@ -92,7 +92,7 @@ def fixture_aspects(text: str, rating: int) -> list[Aspect]:
         if scores[best] == 0 or best in found:
             continue
         pos = _has(lowered, POSITIVE) + _has(lowered, ASPECT_POSITIVE)
-        neg = _has(lowered, NEGATIVE) + _has(lowered, ASPECT_NEGATIVE)
+        neg = _has(lowered, NEGATIVE) + _has(lowered, ASPECT_NEGATIVE) + (1 if _delay(lowered) else 0)
         if neg > pos:
             sentiment = "negative"
         elif pos > neg:

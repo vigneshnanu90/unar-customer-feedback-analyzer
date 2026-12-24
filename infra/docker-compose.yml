@@ -1,7 +1,44 @@
 # Unar local stack: docker compose -f infra/docker-compose.yml up --build
 # Web: http://localhost:8080  ·  API docs: http://localhost:8000/docs
 # Host ports are overridable if they are taken: UNAR_DB_PORT (5432), UNAR_API_PORT (8000), UNAR_WEB_PORT (8080).
+# Email is off by default (UNAR_EMAIL_PROVIDER=disabled, UNAR_SCHEDULED_EMAIL_ENABLED=false): see docs/scheduled-reports.md.
 name: unar
+
+# Settings every backend container needs (database, AI). Email settings, including SMTP credentials, go only to the
+# containers that send mail (api for previews, test and manual sends; worker for scheduled sends), never to migrate
+# or the web container, and never into an image.
+x-backend-env: &backend-env
+  DATABASE_URL: postgresql+psycopg://unar:${UNAR_DB_PASSWORD:-unar-local-only}@db:5432/unar
+  UNAR_FRONTEND_ORIGIN: http://localhost:${UNAR_WEB_PORT:-8080}
+  UNAR_AI_PROVIDER: ${UNAR_AI_PROVIDER:-fixture}
+  UNAR_LIVE_AI_ENABLED: ${UNAR_LIVE_AI_ENABLED:-false}
+  UNAR_GEMINI_MODEL: ${UNAR_GEMINI_MODEL:-}
+  UNAR_GEMINI_REGION: ${UNAR_GEMINI_REGION:-}
+  GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  UNAR_OPENAI_MODEL: ${UNAR_OPENAI_MODEL:-gpt-4o-mini}
+  UNAR_OPENAI_BASE_URL: ${UNAR_OPENAI_BASE_URL:-}
+  UNAR_AI_MAX_COST_USD: ${UNAR_AI_MAX_COST_USD:-0.05}
+  UNAR_AI_MAX_RUN_COST_USD: ${UNAR_AI_MAX_RUN_COST_USD:-1.00}
+  UNAR_AI_MAX_REPORT_COST_USD: ${UNAR_AI_MAX_REPORT_COST_USD:-0.25}
+  UNAR_AI_INPUT_USD_PER_MTOK: ${UNAR_AI_INPUT_USD_PER_MTOK:-0.15}
+  UNAR_AI_OUTPUT_USD_PER_MTOK: ${UNAR_AI_OUTPUT_USD_PER_MTOK:-0.60}
+  UNAR_AI_MAX_OUTPUT_TOKENS: ${UNAR_AI_MAX_OUTPUT_TOKENS:-800}
+  UNAR_AI_TEMPERATURE: ${UNAR_AI_TEMPERATURE:-0}
+
+x-email-env: &email-env
+  UNAR_EMAIL_PROVIDER: ${UNAR_EMAIL_PROVIDER:-disabled}  # disabled | capture | smtp
+  UNAR_EMAIL_FROM: ${UNAR_EMAIL_FROM:-}
+  UNAR_EMAIL_CAPTURE_DIR: ${UNAR_EMAIL_CAPTURE_DIR:-/data/mail}  # inside the unar-mail volume
+  UNAR_SCHEDULED_EMAIL_ENABLED: ${UNAR_SCHEDULED_EMAIL_ENABLED:-false}
+  UNAR_PUBLIC_APP_URL: ${UNAR_PUBLIC_APP_URL:-}
+  UNAR_SMTP_HOST: ${UNAR_SMTP_HOST:-}
+  UNAR_SMTP_PORT: ${UNAR_SMTP_PORT:-587}
+  UNAR_SMTP_USERNAME: ${UNAR_SMTP_USERNAME:-}
+  UNAR_SMTP_PASSWORD: ${UNAR_SMTP_PASSWORD:-}
+  UNAR_SMTP_SECURITY: ${UNAR_SMTP_SECURITY:-starttls}  # starttls | ssl
+  UNAR_SMTP_TIMEOUT_SECONDS: ${UNAR_SMTP_TIMEOUT_SECONDS:-15}
+
 services:
   db:
     image: postgres:16-alpine
@@ -20,29 +57,15 @@ services:
   migrate:
     build: { context: .., dockerfile: infra/backend.Dockerfile }
     command: ["alembic", "upgrade", "head"]
-    environment: &backend-env
-      DATABASE_URL: postgresql+psycopg://unar:${UNAR_DB_PASSWORD:-unar-local-only}@db:5432/unar
-      UNAR_FRONTEND_ORIGIN: http://localhost:${UNAR_WEB_PORT:-8080}
-      UNAR_AI_PROVIDER: ${UNAR_AI_PROVIDER:-fixture}
-      UNAR_LIVE_AI_ENABLED: ${UNAR_LIVE_AI_ENABLED:-false}
-      UNAR_GEMINI_MODEL: ${UNAR_GEMINI_MODEL:-}
-      UNAR_GEMINI_REGION: ${UNAR_GEMINI_REGION:-}
-      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      UNAR_OPENAI_MODEL: ${UNAR_OPENAI_MODEL:-gpt-4o-mini}
-      UNAR_OPENAI_BASE_URL: ${UNAR_OPENAI_BASE_URL:-}
-      UNAR_AI_MAX_COST_USD: ${UNAR_AI_MAX_COST_USD:-0.05}
-      UNAR_AI_INPUT_USD_PER_MTOK: ${UNAR_AI_INPUT_USD_PER_MTOK:-0.15}
-      UNAR_AI_OUTPUT_USD_PER_MTOK: ${UNAR_AI_OUTPUT_USD_PER_MTOK:-0.60}
-      UNAR_AI_MAX_OUTPUT_TOKENS: ${UNAR_AI_MAX_OUTPUT_TOKENS:-800}
-      UNAR_AI_TEMPERATURE: ${UNAR_AI_TEMPERATURE:-0}
+    environment: *backend-env
     depends_on:
       db: { condition: service_healthy }
     restart: "no"
 
   api:
     build: { context: .., dockerfile: infra/backend.Dockerfile }
-    environment: *backend-env
+    environment: { <<: [*backend-env, *email-env] }
+    volumes: [unar-mail:/data/mail]
     ports: ["127.0.0.1:${UNAR_API_PORT:-8000}:8000"]
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -52,7 +75,8 @@ services:
   worker:
     build: { context: .., dockerfile: infra/backend.Dockerfile }
     command: ["python", "-m", "app.worker"]
-    environment: *backend-env
+    environment: { <<: [*backend-env, *email-env] }
+    volumes: [unar-mail:/data/mail]
     depends_on:
       migrate: { condition: service_completed_successfully }
     healthcheck: { disable: true }
@@ -68,3 +92,4 @@ services:
 
 volumes:
   unar-db:
+  unar-mail:  # captured emails (capture mode only); empty and unused while email is disabled

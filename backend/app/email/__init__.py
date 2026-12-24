@@ -10,6 +10,7 @@ Header safety: recipients are validated strictly (one address, no CR/LF, no disp
 the application from fixed text and dates, then checked again; the standard library refuses header line breaks.
 """
 
+import os
 import re
 import smtplib
 import ssl
@@ -101,7 +102,8 @@ class CaptureProvider(EmailProvider):
     def send(self, out: Outgoing) -> str:
         msg = build_message(out, self.sender)
         self.directory.mkdir(parents=True, exist_ok=True)
-        stem = f"{utcnow():%Y%m%dT%H%M%S}-{uuid.uuid4().hex[:8]}"
+        # Microseconds keep files in capture order when several messages are written within one second.
+        stem = f"{utcnow():%Y%m%dT%H%M%S.%f}-{uuid.uuid4().hex[:8]}"
         (self.directory / f"{stem}.eml").write_bytes(bytes(msg))
         if out.html:
             (self.directory / f"{stem}.html").write_text(out.html, encoding="utf-8")
@@ -149,6 +151,14 @@ class SmtpProvider(EmailProvider):
         return str(msg["Message-ID"])
 
 
+def capture_dir_writable(directory: Path) -> bool:
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return False
+    return os.access(directory, os.W_OK | os.X_OK)
+
+
 def configuration_problems(settings: Settings) -> list[str]:
     """Why the configured provider cannot send (names of settings only, never their values)."""
     if settings.email_provider not in PROVIDERS:
@@ -158,6 +168,8 @@ def configuration_problems(settings: Settings) -> list[str]:
     problems = []
     if not valid_address(settings.email_from):
         problems.append("UNAR_EMAIL_FROM must be a plain email address")
+    if settings.email_provider == "capture" and not capture_dir_writable(settings.email_capture_dir):
+        problems.append("UNAR_EMAIL_CAPTURE_DIR is not writable by the application user")
     if settings.email_provider == "smtp":
         if not settings.smtp_host.strip():
             problems.append("UNAR_SMTP_HOST is not set")

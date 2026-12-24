@@ -66,7 +66,7 @@ Settings → **Weekly email report** shows exactly which of these is blocking se
 |---|---|---|
 | `UNAR_EMAIL_PROVIDER` | `disabled` | `disabled`, `capture` (write `.eml` files to `UNAR_EMAIL_CAPTURE_DIR`, never sent) or `smtp` |
 | `UNAR_EMAIL_FROM` | — | Sender address (required for capture and smtp) |
-| `UNAR_EMAIL_CAPTURE_DIR` | `.runs/mail` (git-ignored) | Where the capture provider writes messages |
+| `UNAR_EMAIL_CAPTURE_DIR` | `.runs/mail` (git-ignored); `/data/mail` in Docker Compose | Where the capture provider writes messages. Must be writable by the application user, or capture is reported as not ready |
 | `UNAR_SMTP_HOST` / `UNAR_SMTP_PORT` | — / `587` | SMTP server |
 | `UNAR_SMTP_USERNAME` / `UNAR_SMTP_PASSWORD` | — | SMTP login (secret; server-side only) |
 | `UNAR_SMTP_SECURITY` | `starttls` | `starttls` (587) or `ssl` (465) |
@@ -80,6 +80,55 @@ Settings → **Weekly email report** shows exactly which of these is blocking se
 **Credentials:** put SMTP credentials in `backend/.env` or the deployment's secret store, never in code or the frontend. Misconfiguration is reported by setting name only.
 
 **Trying it locally:** set `UNAR_EMAIL_PROVIDER=capture` and `UNAR_EMAIL_FROM=reports@example.test`. Verification codes and reports are then written to `.runs/mail/` as `.eml` and `.html` files, and nothing leaves the machine.
+
+### With Docker Compose
+
+Compose forwards every email setting above to the two containers that send mail, `api` (preview, verification codes, **Send now**) and `worker` (automatic Monday sends), and to no other container. SMTP credentials never reach `migrate`, the web container or any image. Both containers share the `unar-mail` volume at `/data/mail`, owned by the image's non-root user.
+
+**1. Capture mode (nothing leaves the machine).** In `infra/.env`:
+
+```dotenv
+UNAR_EMAIL_PROVIDER=capture
+UNAR_EMAIL_FROM=reports@example.test
+```
+
+Then `docker compose -f infra/docker-compose.yml up -d api worker` to apply the change.
+
+**2. Preview.** Settings → **Weekly email report** → **Preview email**, or `GET /api/v1/schedule/preview`. A preview never writes or sends a message.
+
+**3. Inspect captured messages.**
+
+```bash
+docker compose -f infra/docker-compose.yml exec api ls -l /data/mail
+docker compose -f infra/docker-compose.yml exec api sh -c 'cat "$(ls -t /data/mail/*.eml | head -1)"'
+docker compose -f infra/docker-compose.yml cp api:/data/mail ./captured-mail   # open the .eml/.html files locally
+```
+
+Each message is a UTF-8 `.eml` file (Tamil review text is kept as written) with an `.html` copy, and the PDF is attached when the schedule's **Attach PDF** option is on.
+
+**4. Real SMTP.** Replace the capture settings with your server's, in `infra/.env` (git-ignored) or your secret store, never in the Compose file:
+
+```dotenv
+UNAR_EMAIL_PROVIDER=smtp
+UNAR_EMAIL_FROM=reports@your-domain.example
+UNAR_SMTP_HOST=smtp.your-provider.example
+UNAR_SMTP_PORT=587
+UNAR_SMTP_SECURITY=starttls        # or ssl with port 465
+UNAR_SMTP_USERNAME=...
+UNAR_SMTP_PASSWORD=...
+```
+
+**5. Automatic Monday sends.** Set `UNAR_SCHEDULED_EMAIL_ENABLED=true` (and `false` to stop them; manual sends keep working), recreate `api` and `worker`, then turn the schedule on in Settings after verifying the recipient.
+
+**6. Check the worker is ready.** The worker logs its email state at start-up, with setting names only:
+
+```bash
+docker compose -f infra/docker-compose.yml logs worker | grep "email:"
+# email: provider=capture scheduled=off ready
+# email: provider=smtp scheduled=on not ready: UNAR_SMTP_HOST is not set
+```
+
+Settings → **Weekly email report** shows the same blocking reasons in the app.
 
 ### API
 

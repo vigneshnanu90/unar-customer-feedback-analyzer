@@ -28,6 +28,9 @@ FORBIDDEN_REPLY = [
         r"\b(you|your\s+\w+)\s+(had|got|have|has|suffered(\s+from)?)\s+food\s+poisoning\b",
         r"\b(our|the)\s+(food|meal|dish|chicken|biryani)\s+(caused|gave\s+you)\b",
         r"\bdiagnos",
+        # Medical advice: a reply never tells the customer what to take or how to treat a symptom.
+        r"\b(take|taking|try)\s+(an?\s+)?(antihistamine|antacid|paracetamol|tablet|medicine|medication|ors)\b",
+        r"\b(antihistamine|epipen|epinephrine)\b",
     )
 ]
 

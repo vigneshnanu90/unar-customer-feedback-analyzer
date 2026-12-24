@@ -169,7 +169,8 @@ def test_retry_recovers_after_429_and_malformed_output():
     ([RateLimited("429")], "rate_limited"),
     (["SLEEP"], "timeout"),
     ([{"not": "valid"}], "malformed_output"),
-    ([{**GOOD, "suggested_reply": "Sure! We will issue a full refund immediately for this."}], "guardrail"),
+    # A summary violation rejects the whole result (an unsafe reply alone is replaced by the safe reply).
+    ([{**GOOD, "summary": "Late delivery. Cold food too."}], "guardrail"),
 ])
 def test_retry_exhaustion_marks_needs_review(responses, code):
     provider, _calls = scripted_provider(responses)
