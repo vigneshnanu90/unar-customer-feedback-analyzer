@@ -8,7 +8,7 @@ fingerprint and prompt version still match.
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -57,6 +57,9 @@ class WeekInputs:
     by_sentiment: dict[str, int]
     items: list[InsightItem]
     fingerprint: str
+    # Analysed rows of the week (review_id, category, sentiment, urgency, resolution), in row order: the source
+    # of the deterministic coverage section. Not part of the fingerprint: resolving a review costs no model call.
+    rows: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def label(self) -> str:
@@ -92,7 +95,9 @@ def week_inputs(db: Session, analysis: Analysis, week_start: date | None) -> Wee
     analysed = df[df["state"] == "done"].sort_values("row_number")
     items = [InsightItem(id=r.review_id, sentiment=r.sentiment, category=r.category, urgency=r.urgency,
                          summary=r.summary) for r in analysed.itertuples()]
-    return WeekInputs(analysis, week_start, week_end, base, by, items, _fingerprint(items, analysis.provider))
+    rows = [{"review_id": r.review_id, "category": r.category, "sentiment": r.sentiment, "urgency": r.urgency,
+             "resolution": r.resolution} for r in analysed.itertuples()]
+    return WeekInputs(analysis, week_start, week_end, base, by, items, _fingerprint(items, analysis.provider), rows)
 
 
 def _job(db: Session, inputs: WeekInputs, *, lock: bool = False) -> Report | None:
@@ -129,22 +134,66 @@ def build_report(db: Session, analysis: Analysis, week_start: date | None) -> Re
     status, prose, when = _state(db, inputs)
     prose = prose or {"complaints": [], "praises": [], "actions": []}
     by = inputs.by_sentiment
+    # Only IDs of this week's analysed reviews count, whatever a stored payload holds (defence in depth: the
+    # insights guardrail already drops unknown IDs before a payload is stored).
+    known = {r["review_id"] for r in inputs.rows}
+
+    def themes(raw: list[dict[str, Any]], denominator: int) -> list[dict[str, Any]]:
+        out = []
+        for t in raw:
+            ids = list(dict.fromkeys(i for i in t["review_ids"] if i in known))
+            if ids:
+                out.append({**t, "review_ids": ids, "count": len(ids), "share_pct": pct(len(ids), denominator)})
+        return out
+
     # Counts and shares for each theme come from the validated IDs and pandas denominators.
-    neg_neutral = by.get("negative", 0) + by.get("neutral", 0)
-    n_pos = by.get("positive", 0)
+    complaints = themes(prose["complaints"], by.get("negative", 0) + by.get("neutral", 0))
+    actions = [{**a, "review_ids": [i for i in a["review_ids"] if i in known]} for a in prose["actions"]]
     return ReportOut.model_validate({
         **inputs.base,
         "status": status,
         "message": None if status == "ready" else MESSAGES[status],
         "generated_at": when,
-        "complaints": [
-            {**t, "count": len(set(t["review_ids"])), "share_pct": pct(len(set(t["review_ids"])), neg_neutral)}
-            for t in prose["complaints"]
-        ],
-        "praises": [{**t, "count": len(set(t["review_ids"])), "share_pct": pct(len(set(t["review_ids"])), n_pos)}
-                    for t in prose["praises"]],
-        "actions": prose["actions"],
+        "complaints": complaints,
+        "praises": themes(prose["praises"], by.get("positive", 0)),
+        "actions": [a for a in actions if a["review_ids"]],
+        "coverage": coverage(inputs.rows, {i for t in complaints for i in t["review_ids"]}),
     })
+
+
+OPEN_IDS_SHOWN = 10
+
+
+def _groups(rows: list[dict[str, Any]], urgency: str) -> list[dict[str, Any]]:
+    """Uncited reviews by category, largest open count first. Groups with nothing open are left out: a resolved
+    complaint is counted in the totals, never shown as a current incident."""
+    from app.ai.schemas import CATEGORIES
+
+    out = []
+    for cat in CATEGORIES:
+        mine = [r for r in rows if r["category"] == cat]
+        open_ids = [r["review_id"] for r in mine if r["resolution"] == "open"]
+        if open_ids:
+            out.append({"category": cat, "urgency": urgency, "count": len(mine), "open": len(open_ids),
+                        "resolved": len(mine) - len(open_ids), "open_review_ids": open_ids[:OPEN_IDS_SHOWN]})
+    return sorted(out, key=lambda g: -g["open"])
+
+
+def coverage(rows: list[dict[str, Any]], cited: set[str]) -> dict[str, Any]:
+    """Every HIGH complaint is accounted for: cited by a complaint theme, or listed here. Other actionable
+    complaints the themes leave out (minority topics) are listed too, as counts with no recommendation."""
+    high = [r for r in rows if r["urgency"] == "high"]
+    uncited_high = [r for r in high if r["review_id"] not in cited]
+    other = [r for r in rows if r["urgency"] != "high" and r["review_id"] not in cited
+             and (r["sentiment"] == "negative" or r["urgency"] == "medium")]
+    return {
+        "high_total": len(high),
+        "high_in_themes": len(high) - len(uncited_high),
+        "high_uncited_open": sum(r["resolution"] == "open" for r in uncited_high),
+        "high_uncited_resolved": sum(r["resolution"] == "resolved" for r in uncited_high),
+        "critical": _groups(uncited_high, "high"),
+        "other": _groups(other, "other"),
+    }
 
 
 def request_insights(db: Session, analysis: Analysis, week_start: date | None) -> ReportOut:

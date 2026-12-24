@@ -1080,6 +1080,33 @@ export interface components {
             /** Warnings */
             warnings: string[];
         };
+        /**
+         * CoverageGroup
+         * @description Reviews of one category that no complaint theme cites. Counted from stored rows (pandas), never by a model.
+         */
+        CoverageGroup: {
+            /** Category */
+            category: string;
+            /**
+             * Count
+             * @description Uncited reviews in this group, open and resolved
+             */
+            count: number;
+            /** Open */
+            open: number;
+            /**
+             * Open Review Ids
+             * @description Up to 10 open review IDs, oldest row first; open covers the rest
+             */
+            open_review_ids: string[];
+            /** Resolved */
+            resolved: number;
+            /**
+             * Urgency
+             * @description `high` for critical complaints; otherwise the group mixes medium and low
+             */
+            urgency: string;
+        };
         /** DailyPoint */
         DailyPoint: {
             /**
@@ -1462,6 +1489,37 @@ export interface components {
             /** Review Ids */
             review_ids: string[];
         };
+        /**
+         * ReportCoverage
+         * @description How completely the AI themes account for the week's complaints. Deterministic, recomputed on every read,
+         *     so a cached report never hides a complaint added or reopened later.
+         */
+        ReportCoverage: {
+            /**
+             * Critical
+             * @description Uncited HIGH reviews with at least one still open, by category
+             */
+            critical: components["schemas"]["CoverageGroup"][];
+            /**
+             * High In Themes
+             * @description HIGH reviews cited by at least one complaint theme
+             */
+            high_in_themes: number;
+            /**
+             * High Total
+             * @description Analysed HIGH-urgency reviews in the week (equals verified.high_urgency)
+             */
+            high_total: number;
+            /** High Uncited Open */
+            high_uncited_open: number;
+            /** High Uncited Resolved */
+            high_uncited_resolved: number;
+            /**
+             * Other
+             * @description Uncited open negative or actionable reviews that are not HIGH
+             */
+            other: components["schemas"]["CoverageGroup"][];
+        };
         /** ReportOut */
         ReportOut: {
             /** Actions */
@@ -1470,6 +1528,8 @@ export interface components {
             analysis_id: string;
             /** Complaints */
             complaints: components["schemas"]["ReportTheme"][];
+            /** @description Complaints the themes do not cite (deterministic). Absent only from older servers */
+            coverage?: components["schemas"]["ReportCoverage"] | null;
             /**
              * Generated At
              * Format: date-time

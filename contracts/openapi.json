@@ -1150,6 +1150,51 @@
         "title": "ComparisonOut",
         "type": "object"
       },
+      "CoverageGroup": {
+        "description": "Reviews of one category that no complaint theme cites. Counted from stored rows (pandas), never by a model.",
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "count": {
+            "description": "Uncited reviews in this group, open and resolved",
+            "title": "Count",
+            "type": "integer"
+          },
+          "open": {
+            "title": "Open",
+            "type": "integer"
+          },
+          "open_review_ids": {
+            "description": "Up to 10 open review IDs, oldest row first; open covers the rest",
+            "items": {
+              "type": "string"
+            },
+            "title": "Open Review Ids",
+            "type": "array"
+          },
+          "resolved": {
+            "title": "Resolved",
+            "type": "integer"
+          },
+          "urgency": {
+            "description": "`high` for critical complaints; otherwise the group mixes medium and low",
+            "title": "Urgency",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "urgency",
+          "count",
+          "open",
+          "resolved",
+          "open_review_ids"
+        ],
+        "title": "CoverageGroup",
+        "type": "object"
+      },
       "DailyPoint": {
         "properties": {
           "date": {
@@ -2262,6 +2307,55 @@
         "title": "ReportAction",
         "type": "object"
       },
+      "ReportCoverage": {
+        "description": "How completely the AI themes account for the week's complaints. Deterministic, recomputed on every read,\nso a cached report never hides a complaint added or reopened later.",
+        "properties": {
+          "critical": {
+            "description": "Uncited HIGH reviews with at least one still open, by category",
+            "items": {
+              "$ref": "#/components/schemas/CoverageGroup"
+            },
+            "title": "Critical",
+            "type": "array"
+          },
+          "high_in_themes": {
+            "description": "HIGH reviews cited by at least one complaint theme",
+            "title": "High In Themes",
+            "type": "integer"
+          },
+          "high_total": {
+            "description": "Analysed HIGH-urgency reviews in the week (equals verified.high_urgency)",
+            "title": "High Total",
+            "type": "integer"
+          },
+          "high_uncited_open": {
+            "title": "High Uncited Open",
+            "type": "integer"
+          },
+          "high_uncited_resolved": {
+            "title": "High Uncited Resolved",
+            "type": "integer"
+          },
+          "other": {
+            "description": "Uncited open negative or actionable reviews that are not HIGH",
+            "items": {
+              "$ref": "#/components/schemas/CoverageGroup"
+            },
+            "title": "Other",
+            "type": "array"
+          }
+        },
+        "required": [
+          "high_total",
+          "high_in_themes",
+          "high_uncited_open",
+          "high_uncited_resolved",
+          "critical",
+          "other"
+        ],
+        "title": "ReportCoverage",
+        "type": "object"
+      },
       "ReportOut": {
         "properties": {
           "actions": {
@@ -2281,6 +2375,17 @@
             },
             "title": "Complaints",
             "type": "array"
+          },
+          "coverage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportCoverage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Complaints the themes do not cite (deterministic). Absent only from older servers"
           },
           "generated_at": {
             "format": "date-time",

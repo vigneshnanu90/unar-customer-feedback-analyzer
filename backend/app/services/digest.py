@@ -65,6 +65,7 @@ def build_digest(db: Session, workspace_id: str, week_start: date, *, analysis_i
                 insights = {"complaints": [t.model_dump() for t in report.complaints],
                             "praises": [t.model_dump() for t in report.praises],
                             "actions": [a.model_dump() for a in report.actions],
+                            "coverage": report.coverage.model_dump() if report.coverage else None,
                             "analysis_id": source.id, "provider": report.provider, "mode": report.mode}
         else:
             insights_status = "insufficient_data"

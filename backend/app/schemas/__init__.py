@@ -225,6 +225,29 @@ class ReportAction(BaseModel):
     review_ids: list[str]
 
 
+class CoverageGroup(BaseModel):
+    """Reviews of one category that no complaint theme cites. Counted from stored rows (pandas), never by a model."""
+
+    category: str
+    urgency: str = Field(description="`high` for critical complaints; otherwise the group mixes medium and low")
+    count: int = Field(description="Uncited reviews in this group, open and resolved")
+    open: int
+    resolved: int
+    open_review_ids: list[str] = Field(description="Up to 10 open review IDs, oldest row first; open covers the rest")
+
+
+class ReportCoverage(BaseModel):
+    """How completely the AI themes account for the week's complaints. Deterministic, recomputed on every read,
+    so a cached report never hides a complaint added or reopened later."""
+
+    high_total: int = Field(description="Analysed HIGH-urgency reviews in the week (equals verified.high_urgency)")
+    high_in_themes: int = Field(description="HIGH reviews cited by at least one complaint theme")
+    high_uncited_open: int
+    high_uncited_resolved: int
+    critical: list[CoverageGroup] = Field(description="Uncited HIGH reviews with at least one still open, by category")
+    other: list[CoverageGroup] = Field(description="Uncited open negative or actionable reviews that are not HIGH")
+
+
 class VerifiedNumbers(BaseModel):
     reviews: int
     analysed: int
@@ -255,6 +278,8 @@ class ReportOut(BaseModel):
     complaints: list[ReportTheme]
     praises: list[ReportTheme]
     actions: list[ReportAction]
+    coverage: ReportCoverage | None = Field(
+        default=None, description="Complaints the themes do not cite (deterministic). Absent only from older servers")
     message: str | None
     generated_at: datetime
 

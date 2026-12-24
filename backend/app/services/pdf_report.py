@@ -294,6 +294,20 @@ def render_pdf(digest: dict[str, Any]) -> bytes:
                     pdf.para(f"•  {t['title']} — {t['count']} reviews ({_fmt_pct(t['share_pct'])}). {t['explanation']}",
                              8.8)
                 pdf.ln(1)
+        cov = ins.get("coverage") or {}
+        if cov.get("critical"):
+            pdf.para("Additional critical complaints requiring attention", 9.5, TEXT, bold=True)
+            pdf.para("HIGH-urgency reviews still open that no complaint theme above cites. Counted from stored "
+                     "reviews.", 7.5, MUTED)
+            for g in cov["critical"]:
+                ids = ", ".join(g["open_review_ids"]) + (" …" if g["open"] > len(g["open_review_ids"]) else "")
+                resolved = f", {g['resolved']} resolved" if g["resolved"] else ""
+                pdf.para(f"•  {CATEGORY.get(g['category'], g['category'])}: {g['open']} open{resolved} ({ids})", 8.8)
+            pdf.ln(1)
+        if cov.get("other"):
+            pdf.para("Other open complaints not in the themes: " + ", ".join(
+                f"{CATEGORY.get(g['category'], g['category'])} {g['open']}" for g in cov["other"]) + ".", 8.5, MUTED)
+            pdf.ln(1)
         if ins["actions"]:
             pdf.para("Action items", 9.5, TEXT, bold=True)
             for i, a in enumerate(ins["actions"], start=1):
