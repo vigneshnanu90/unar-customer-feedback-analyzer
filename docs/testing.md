@@ -62,7 +62,13 @@ backend/.venv/bin/python tests/product/ai_eval.py      # Windows: backend\.venv\
 - It measures the demo provider only. It says nothing about a live model.
 - The hard guardrail gate holds 18 unsafe outputs. Since PR #8, ten of them are judged against the review they
   answer, for example a refund acknowledged while the review says it is still pending.
-- `--dataset semantics` runs the held-out Tamil and Tanglish meaning set (33 cases) on its own.
+- `--dataset semantics` runs the Tamil and Tanglish meaning set (33 cases) on its own. It was held out in PR #8
+  and has been a regression benchmark since PR #9.
+- `--dataset multilingual-challenge` runs the 48-case PR #9 challenge set on its own.
+- Every subset report adds deterministic semantic checks of each summary against its review, reported beside the
+  gate, not in it. It also shows how each result was produced and the model's own answers against the final ones.
+- `--cases ID,ID,...` keeps only the named cases of a dataset. Use it for a re-check named before the run, never
+  for cases chosen from a run's results. The report says it describes only those cases.
 
 ## C. Live AI evaluation (paid, opt-in)
 
@@ -80,6 +86,12 @@ backend/.venv/bin/python tests/product/live_workflow.py --api http://127.0.0.1:P
   a new folder under `reports/quality/live/` (git-ignored), never overwriting an earlier run.
 - **Approval:** run it only with credentials and spending you have approved. Results depend on the model, its
   version and its settings.
+
+- **Worker log:** pass `--worker-log PATH` to `live_workflow.py` so the report can separate the model's own labels
+  from deterministic corrections and list rejected attempts. The worker logs review IDs, labels and reason codes,
+  never review text.
+- **Human review sheets** from several runs combine into one, highest priority first:
+  `python tests/product/ai_eval.py --combine-human-review OUT.csv RUN_FOLDER ...`.
 
 What has been run, and the full procedure, is in [live-ai-verification.md](live-ai-verification.md).
 

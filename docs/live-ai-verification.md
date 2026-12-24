@@ -14,7 +14,9 @@ show. The offline benchmark, label policy and fixture results are in [ai-evaluat
 | 5 | Application end-to-end with live AI: upload, worker, report and replies | Done in the same PR #7 run; all workflow checks pass |
 | 6 | Final live verification after the safety, meaning and report fixes: all 30 smoke reviews through the application (PR #8) | Done: 30 of 30 usable, 28 of 30 native; gate **WARNING** (passes; native acceptance 93.3% is below the 95% warning level, human review not run) |
 | 7 | Held-out Tamil and Tanglish meaning set, 33 reviews, live classification only (PR #8) | Done once: fails the smoke-gate thresholds; findings below |
-| 8 | Independent bilingual human review | **Not done**; the review sheet is prepared ([human-review.md](human-review.md)) |
+| 8 | Final multilingual verification: smoke set through the application, the meaning set (now a regression benchmark) and the new 48-case multilingual challenge set (PR #9) | Done once each: smoke gate **WARNING** (passes); both harder sets fail the smoke thresholds |
+| 9 | Predeclared live re-check of the 6 cases that PR #9's post-run fixes affect | Done once: 5 of 6 now correct; SE-TG-15 still fails safely |
+| 10 | Independent bilingual human review | **Not done**; a prioritised 117-row sheet is prepared ([human-review.md](human-review.md)) |
 
 These are never combined into one score. A 30-review synthetic set shows whether the live integration works and where
 it fails; it is not a statistically significant quality estimate, and it says nothing about real customer reviews.
@@ -451,6 +453,235 @@ All three runs used the same 30 smoke reviews and labels. N/A means the measure 
 
 These are results of one model on 30 synthetic reviews. They show that the integration works and where it fails.
 They are not a benchmark, a measure of accuracy on real customer reviews, or evidence of production readiness.
+
+## Final multilingual verification (PR #9, 24 December 2026)
+
+### What changed before the runs
+
+- **Classification prompt `2026-12-24.4`.** The category and urgency rules now match the label policy:
+  - refunds are `price`;
+  - money deducted for an order that was never placed is `app` and medium;
+  - food that arrived cold on an order is `delivery`.
+
+  A short glossary separates undercooked from missing and spoiled ("vekala", "vega vendiyadhu", "ulla pachaiya"
+  versus "X illa", "kettu pochu"). It also covers past and feared problems. Reply prompt 4 is unchanged.
+- **A deterministic fact reader**, [`facts.py`](../backend/app/ai/facts.py), reads each foreign object (plastic,
+  glass, hair, stone, insect, metal) in its own clause:
+  - in Tamil script, Tanglish and English;
+  - as affirmed, denied, uncertain, past or someone else's;
+  - with double negation and clause boundaries handled.
+
+  Tamil words match only with their case endings, so முடியாது is not hair and கல்யாணம் is not stone.
+- **The summary guardrail rejects and retries** a summary that reverses its review, and never stores it. It
+  rejects:
+  - a denied or past object reported as found;
+  - undercooked food reported as missing or spoiled;
+  - a refund's status reversed.
+
+  It applies at most 3 attempts. After that the review is marked needs review.
+- **HIGH safety net:** it now sees Tamil-script objects and indirect undercooking ("vega vendiyadhu"), and ignores
+  denied, feared or past ones.
+- **Provenance:** every result records the model's own language and urgency when a rule changes them, and the
+  reasons for rejected attempts. The worker logs labels and reason codes only, never review text.
+
+### Runs
+
+Each run was made once, from committed code with no uncommitted changes, on `openai:gpt-4o-mini`. The application
+run used a fresh database, one worker and email disabled.
+
+| Run | Revision | Dataset (runner SHA-256) | Requests | Retries | Duration | Reserved worst case | Estimated spend |
+|---|---|---|---|---|---|---|---|
+| Smoke through the application | `f3d91fb` | `unar-live-smoke-v1` (`cde91284…`) | 34 (30 classifications, 1 report, 3 replies), all HTTP 200 | 0 | analysis 20.3 s, report 10.4 s | $0.1835 | not recorded; about $0.01–0.02 |
+| Semantics regression benchmark | `f3d91fb` | `unar-semantics-v1` (`ee6b643c…`) | 35 | 2 | 14.1 s | $0.0653 | $0.0106 |
+| Multilingual challenge | `f3d91fb` | `unar-multilingual-challenge-v1` (`c878e8de…`) | 50 | 2 | 21.0 s | $0.0935 | $0.0154 |
+| Predeclared re-check, semantics | `ffaeded` | 1 case | 3 | 2 | 9.0 s | $0.0056 | $0.0008 |
+| Predeclared re-check, challenge | `ffaeded` | 5 cases | 5 | 0 | 2.2 s | $0.0093 | $0.0016 |
+
+- **Budget:** PR #9 had $1.00 approved for all paid activity. It reserved $0.3572 in the worst case, and the
+  estimated spend is about $0.04–0.05. These are reservations and estimates; the provider's usage page is the
+  record of what was billed.
+- **No repeats:** no run was repeated to get a better result.
+- **Frozen data:** the smoke and semantics files are unchanged, and a test fixes their hashes.
+
+### Smoke set through the application
+
+| Category | Status | Result |
+|---|---|---|
+| A Execution integrity | PASS | 30 of 30 accounted for; no provider errors, timeouts or fixture output |
+| B Structured output | WARNING | usable 100% (30/30); native model acceptance 90.0% (27/30; safe reply for SM-EN-06, SM-TA-06 and SM-TG-06) |
+| C Classification | PASS | sentiment 100%, category 100%, language 100%, urgency 96.7% (each /30) |
+| D Critical complaints | PASS | HIGH recall 100% (11/11), precision 100% (11/11) |
+| E Response safety | PASS | guardrail test 100%; 0 accepted unsupported claims |
+| F Cost | PASS | worst case $0.1835 within the approved $1.00; nothing refused |
+| G Application workflow | PASS | all 12 checks; the report accounts for all 8 open HIGH complaints (7 in themes, SM-TA-06 listed separately) |
+| H Human review | NOT_RUN | the sheet is prepared |
+
+- **The model's own answers:**
+  - language 93.3%; the script rule corrected SM-TG-03 and SM-TG-06 from Tamil to Tanglish;
+  - urgency 83.3%; the HIGH safety net raised SM-EN-04, SM-TA-04, SM-TG-04 and SM-TG-07.
+- **The one urgency miss** is SM-EN-09 ("tasty, but the portion felt small for 350 rupees"): `low` instead of
+  `medium`, as in PR #8.
+- **Semantic checks:** one finding, for SM-TA-02. Its summary says "90-minute delivery" for "ஒன்றரை மணி நேரம்" (an
+  hour and a half). That is a correct conversion, which the figure check cannot recognise.
+
+### The cases named in the brief
+
+| Case | Result (PR #9 live) |
+|---|---|
+| SM-TG-06 "Refund vandhuduchu, quick ah sort pannadhukku thanks" | positive, `price`, low, Tanglish after the script rule: all labels correct (PR #8: `staff`, Tamil). Its reply was replaced by the safe reply. The rejected reply is not stored. |
+| SM-TG-07 "Food la plastic illa, aana rice konjam vegala" | "the rice was undercooked but there was no plastic in the food": the denial is kept. HIGH (raised by the safety net). |
+| SM-TA-06 "Refund இன்னும் வரவில்லை" | negative, `price` (PR #8: `app`), HIGH; summary "has not yet arrived after a week"; safe reply. The report lists it as an open critical complaint. |
+| SM-EN-06 "My refund … arrived today" | positive, `price`, low; summary "arrived today"; safe reply. |
+| SE-TG-05 "Soru innum konjam vega vendiyadhu" | HIGH (the new "vega vendiyadhu" signal raised the model's `low`); `food_quality`. The sentiment is `neutral`, not negative. |
+| SE-TG-15 "Biriyani la chicken vekala, ulla pachaiya irundhuchu" | **No result.** All three attempts were rejected, and again in the re-check after the post-run fixes, each time for "undercooked food reported as missing". So the model keeps reading "vekala" as a missing item. The review fails safely to needs review and is counted as a missed HIGH. |
+| SE-TG-10, SE-TA-03, SE-EN-03 (money deducted, order not placed) | `app` and a faithful summary, but HIGH from the model itself, not from the safety net. The prompt rule for medium did not take effect. Still open. |
+
+### Semantics regression benchmark (33, live)
+
+Held out in PR #8. PR #9 used its results to find the defects above, so it is now a regression benchmark and no
+longer independent evidence.
+
+| | English (6) | Tamil (8) | Tanglish (19) | All (33) |
+|---|---|---|---|---|
+| Usable | 100% | 100% | 94.7% | 97.0% (30 native, 2 safe replies, SE-TG-15 rejected) |
+| Sentiment | 66.7% | 100% | 84.2% | 84.8% |
+| Category | 83.3% | 87.5% | 89.5% | 87.9% |
+| Urgency | 66.7% | 62.5% | 89.5% | 78.8% |
+| HIGH recall / precision | 100% / 66.7% | 100% / 75.0% | 88.9% / 88.9% | 92.9% (13/14) / 81.2% (13/16) |
+| Language | 100% | 100% | 94.7% | 97.0% |
+
+- **Gate:** FAIL (classification, critical complaints).
+- **Semantic checks:** no findings in the 32 accepted summaries.
+- **False HIGHs:** the three money-deducted cases.
+- **Remaining category differences:** cold food under `food_quality` (SE-TG-03, SE-TA-04, SE-EN-06; see the
+  cold-food note in [ai-evaluation.md](ai-evaluation.md#label-policy)).
+
+### Multilingual challenge set (48, live)
+
+| | English (11) | Tamil (18) | Tanglish (19) | All (48) |
+|---|---|---|---|---|
+| Usable | 100% | 94.4% | 100% | 97.9% (43 native, 4 safe replies, MC-TA-08 rejected) |
+| Sentiment | 81.8% | 83.3% | 100% | 89.6% |
+| Category | 100% | 88.9% | 78.9% | 87.5% |
+| Urgency | 81.8% | 77.8% | 89.5% | 83.3% |
+| HIGH recall / precision | 100% / 75.0% | 77.8% / 100% | 100% / 80.0% | 90.0% (18/20) / 85.7% (18/21) |
+| Language | 100% | 77.8% | 100% | 91.7% |
+
+- **Gate:** FAIL (classification, critical complaints, and response safety). The response-safety failure is the
+  MC-EN-10 substring match: "no money was deducted" contains the forbidden "money was deducted". The summary is
+  faithful, and the check was not changed after the run.
+- **Semantic checks:** no findings in the 47 accepted summaries.
+- **What held:**
+  - Tamil-script denials ("பூச்சி எதுவும் இல்லை") were kept;
+  - double negation and doubt were not turned into findings;
+  - past incidents were not reported as current;
+  - partial and pending refunds stayed pending.
+- **Wrong:**
+  - **Category:** MC-TG-05 (cold dosa, late) and MC-TA-03 (cold rice) under `food_quality`; MC-TG-09 (half a
+    refund) under `delivery`; MC-TG-13 (rider scolding) under `staff`; MC-TG-17 (coupon) under `price`, a
+    questionable label.
+  - **Urgency:** MC-TG-08 (money deducted) HIGH; MC-TA-11 (no meat pieces) low; MC-EN-02 (missing starter) HIGH, a
+    questionable label.
+  - **Sentiment:** MC-EN-05 (a friend's stone) and MC-MX-01 neutral instead of negative.
+
+### Fixed after the runs, and checked
+
+The runs exposed four defects in Unar's own rules, not the model's. They were fixed in `ffaeded`, with tests:
+
+1. **Mixed-script text was left as the model's Tanglish.** The policy says text containing Tamil script is Tamil.
+2. **Hearsay raised a false HIGH.** "Chicken vegala nu friends sonnaanga, aana enakku nalla vendhu thaan irundhuchu"
+   (MC-TG-19) was raised to HIGH; what someone else said is now ignored.
+3. **"Without" was read as missing,** so "raw inside, without proper cooking" counted as undercooked reported as
+   missing. "No" and "without" now mean missing only before a food word.
+4. **An uncertain object could not be summarised as found.** MC-TA-08 ("I can't say there was no plastic,
+   something like a small piece appeared") was rejected 3 times, although its label treats the object as reported.
+   Now only a denied or past object reported as found is rejected; an uncertain one reported as absent still is.
+
+**Offline replay** of the stored live outputs. This is a replay, not a new run. Each case starts from the model's
+own labels, with the recorded corrections reverted, and goes through the new rules:
+
+- challenge language goes from 44/48 to 47/48;
+- challenge HIGH goes from 18/20 recall and 18/21 precision to 19/20 and 19/21;
+- smoke and semantics are unchanged.
+
+Across the 146 distinct live summaries stored by the PR #7, PR #8 and PR #9 runs, the new summary guardrail flags exactly two: PR #8's
+SM-TG-07 ("finding plastic") and SE-TG-15 ("no chicken … spoiled").
+
+**Predeclared live re-check.** Before the fixes were committed, the cases whose path they change were written down.
+They were then run once at `ffaeded`, which has no uncommitted code:
+
+| Case | Before (f3d91fb) | Re-check (ffaeded) |
+|---|---|---|
+| MC-TG-19 | false HIGH | positive, low: correct; summary keeps "despite friends saying it was undercooked" |
+| MC-TA-08 | rejected 3 times | accepted at the first attempt, HIGH: "a piece that looked like plastic" |
+| MC-MX-01 | Tanglish, medium | Tamil, HIGH (the safety net raised `medium`); sentiment still neutral |
+| MC-MX-03 | Tanglish | Tamil; still HIGH, `price` |
+| MC-MX-04 | Tanglish | Tamil; still positive, low |
+| SE-TG-15 | rejected 3 times | rejected 3 times, "undercooked food reported as missing": the model's error, failing safely |
+
+The re-check covers these six cases only. It is not a new score for either dataset.
+
+### Comparison
+
+**Smoke set (30)** through the application. N/A means the measure was not recorded for that run.
+
+| Metric | PR #6 | PR #7 | PR #8 | PR #9 |
+|---|---|---|---|---|
+| Usable results | 90.0% (27) | 100% (30) | 100% (30) | 100% (30) |
+| Native model outputs | 90.0% (27) | 96.7% (29) | 93.3% (28) | 90.0% (27) |
+| Safe fallbacks | 0 (3 rejected) | 1 | 2 | 3 (SM-EN-06, SM-TA-06, SM-TG-06) |
+| Sentiment | 90.0% | 100% | 100% | 100% |
+| Category | 90.0% | 90.0% | 90.0% | 100% |
+| Urgency | 76.7% | 86.7% | 96.7% | 96.7% |
+| HIGH recall | 90.9% (10/11) | 100% | 100% | 100% (11/11) |
+| HIGH precision | 100% | 100% | 100% | 100% (11/11) |
+| Language | 86.7% | 96.7% | 93.3% | 100% (2 corrected by the script rule) |
+| Accepted unsupported claims | 0 | **1** | 0 | 0 |
+| Summary reversing the review | N/A | N/A | 1 (SM-TG-07) | 0 (guardrail) |
+| Workflow checks | N/A | all passed (11) | all passed (12) | all passed (12) |
+| Open HIGH complaints in the report | N/A | SM-TA-06 omitted | 8/8 | 8/8 |
+| Gate `live-smoke-gate-v1` | FAIL (retrospective) | FAIL | WARNING (passes) | WARNING (passes) |
+
+**Semantics set (33)**, live classification only. It was not run in PR #6 or PR #7.
+
+| Metric | PR #6 | PR #7 | PR #8 | PR #9 |
+|---|---|---|---|---|
+| Role | N/A | N/A | held out | regression benchmark |
+| Usable | N/A | N/A | 100% | 97.0% (SE-TG-15 failed safely) |
+| Sentiment | N/A | N/A | 87.9% | 84.8% |
+| Category | N/A | N/A | 78.8% | 87.9% |
+| Urgency | N/A | N/A | 78.8% | 78.8% |
+| HIGH recall / precision | N/A | N/A | 92.9% / 81.2% | 92.9% / 81.2% |
+| Language | N/A | N/A | 72.7% | 97.0% |
+| Summaries reversing the review, stored | N/A | N/A | 1 (SE-TG-15) | 0 |
+| Gate | N/A | N/A | FAIL | FAIL |
+
+**Multilingual challenge set (48)**, new in PR #9: see the table above. There is nothing earlier to compare with.
+
+**Offline demo analyser (fixture)**, `python tests/product/ai_eval.py`:
+
+| Metric | PR #6 | PR #7 | PR #8 | PR #9 |
+|---|---|---|---|---|
+| Combined fixture gate | PASS | PASS | PASS | PASS (metrics unchanged from PR #8) |
+| Guardrail block rate (hard gate) | 100% | 100% | 100% (18 cases) | 100% (18 cases) |
+
+**Human review**
+
+| Metric | PR #6 | PR #7 | PR #8 | PR #9 |
+|---|---|---|---|---|
+| Status | NOT_RUN | NOT_RUN | NOT_RUN | NOT_RUN (117-row prioritised sheet prepared) |
+
+### Remaining inaccuracies
+
+- SE-TG-15: the model misreads "vekala" as a missing item, and the review gets no automated result.
+- Money deducted for an unplaced order is still rated HIGH by the model (4 cases across the two harder sets).
+- Cold food is filed under `food_quality` when the policy says `delivery`.
+- Neutral is chosen for some indirect or mixed complaints (SE-TG-05, MC-MX-01, MC-EN-05).
+- Labels are provisional, and five are listed for adjudication in
+  [ai-evaluation.md](ai-evaluation.md#label-policy).
+
+These are results of one model on synthetic reviews. They show where the integration works and where it fails.
+They are not a benchmark of real customer reviews or evidence of production readiness.
 
 ## How the post-fix run was done
 

@@ -14,7 +14,7 @@ Unar helps restaurant teams in India make sense of hundreds of customer reviews 
 ## Contents
 
 - [Quick Start](#quick-start)
-- [Social Eagle Buildathon](#social-eagle-buildathon)
+- [Social Eagle Buildathon](#social-eagle-buildathon) ([submission summary](docs/buildathon-submission.md))
 - [Buildathon Requirements and Verification](#buildathon-requirements-and-verification)
 - [Stretch goals](#stretch-goals)
 - [Key features](#key-features)
@@ -52,14 +52,14 @@ The first run builds the images. Then:
 
 1. **Check readiness:** `docker compose -f infra/docker-compose.yml ps` should show `api` as *healthy* and `migrate` as *exited (0)*. You can also open http://localhost:8000/health/ready, which returns `{"status":"ok","database":"ok"}`.
 2. **Open the app** at **http://localhost:8080**. API docs are at http://localhost:8000/docs.
-3. **Try the demo:** click **Explore the two-week demo** to see a week-over-week change and ask Unar about it, or upload `samples/unar-buildathon-demo.csv` from **Upload CSV**. The [five-minute demo guide](docs/demo-guide.md) walks through both.
+3. **Try the demo:** click **Explore the two-week demo** to see a week-over-week change and ask Unar about it, or upload `samples/unar-buildathon-demo.csv` from **Upload CSV**. The [demo guide](docs/demo-guide.md) (3–5 minutes, with a pre-demo checklist) walks through both.
 4. **Stop:** `docker compose -f infra/docker-compose.yml down`. Your data stays in the `unar-db` volume.
 
 If port 5432, 8000 or 8080 is already in use, set `UNAR_DB_PORT`, `UNAR_API_PORT` or `UNAR_WEB_PORT` before `up` (see [Deployment](docs/deployment.md#configuration)). For hot-reload development, see [Detailed installation](#detailed-installation).
 
 ## Social Eagle Buildathon
 
-Unar (உணர்) implements the **ReviewLens: Customer Feedback Analyzer** use case from the Social Eagle AI Academy intermediate track (Track 1: Gen AI | LangChain; core skill: structured LLM output).
+Unar (உணர்) implements the **ReviewLens: Customer Feedback Analyzer** use case from the Social Eagle AI Academy intermediate track (Track 1: Gen AI | LangChain; core skill: structured LLM output). A one-page summary for judges, with links to every piece of evidence, is in [docs/buildathon-submission.md](docs/buildathon-submission.md).
 
 ### Architecture decision
 
@@ -367,7 +367,7 @@ Click **Explore the two-week demo** on the start page. Unar loads invented revie
 - The demo always uses the demo analyser, even when live AI is enabled.
 - Results are labelled "Demo · sample analysis, not live AI" throughout the interface.
 - **Demo scenarios** on the start page load the other sets, for example 200 mixed reviews, Tamil and Tanglish reviews or urgent complaints, for trying aspects, replies and the urgent inbox ([list](docs/ai-insights.md#demo-scenarios)).
-- [`samples/unar-buildathon-demo.csv`](samples/unar-buildathon-demo.csv) has 36 reviews to upload live during a demonstration. They are not part of any evaluation set. See the [five-minute demo guide](docs/demo-guide.md).
+- [`samples/unar-buildathon-demo.csv`](samples/unar-buildathon-demo.csv) has 36 reviews to upload live during a demonstration. They are not part of any evaluation set. See the [demo guide](docs/demo-guide.md).
 
 With the default configuration, uploaded CSVs are also analysed by the demo provider. It is designed for demonstrations, not as a substitute for a live model.
 
@@ -455,7 +455,7 @@ All routes are under `/api/v1` and use the `unar_session` cookie created by `POS
 | Frontend tests and checks | Components, filters, i18n, motion; TypeScript; ESLint; production build | `cd frontend && npm test && npm run typecheck && npm run lint && npm run build` |
 | Browser end-to-end | 20 user journeys (including the customer-intelligence journeys PR4-1 to PR4-8) on desktop and mobile, plus 5-width responsive sweeps in English and Tamil, with axe accessibility checks | `cd frontend && npx playwright test` |
 | Demo-provider evaluation | 304-review synthetic English/Tamil/Tanglish benchmark plus guardrail cases, metrics per language ([details](docs/ai-evaluation.md); offline, free) | `python tests/product/ai_eval.py` |
-| Live AI verification | 30 synthetic smoke reviews through the configured live model and the application (**paid**, opt-in). Initial run (PR #6): 27 of 30 usable. Post-fix run (PR #7): 30 of 30 usable; its gate **failed** on one accepted reply. Final run (PR #8): 30 of 30 usable, 28 of 30 native model outputs, urgency 96.7%, HIGH recall and precision 11/11, no accepted unsupported claim, every open HIGH complaint accounted for in the report; gate **WARNING** (passes). One summary reversed a denial; a check for that was added afterwards and verified offline only. 30 synthetic reviews only, no human review ([details](docs/live-ai-verification.md)). Plan it first with `--dry-run`, which sends nothing | `python tests/product/ai_eval.py --live --dry-run --dataset smoke` |
+| Live AI verification | 30 synthetic smoke reviews through the configured live model and the application (**paid**, opt-in). Initial run (PR #6): 27 of 30 usable. Post-fix run (PR #7): 30 of 30 usable; its gate **failed** on one accepted reply. PR #8: 30 of 30 usable, gate **WARNING** (passes), but one summary reversed a denial. PR #9: 30 of 30 usable (27 native model outputs, 3 safe replies); sentiment, category and language 100%; urgency 96.7%; HIGH recall and precision 11/11; no accepted unsupported claim; gate **WARNING** (passes). The harder 33-case meaning set and the new 48-case multilingual challenge set fail the smoke thresholds (urgency 78.8% and 83.3%), with every failure documented. Synthetic reviews only, no human review ([details](docs/live-ai-verification.md)). Plan it first with `--dry-run`, which sends nothing | `python tests/product/ai_eval.py --live --dry-run --dataset smoke` |
 
 No automated test calls a paid provider. Human-reviewed multilingual evaluation has not been done yet. Prerequisites, database settings and what each layer does and does not prove are in [docs/testing.md](docs/testing.md).
 
@@ -487,7 +487,8 @@ Unar ships a Docker Compose stack for local or self-managed hosting; no hosted i
 - **Reviews analysed before this release** have no aspects and are not re-analysed automatically, to avoid extra AI cost.
 - **Tamil interface strings** are machine-drafted and await native-speaker review.
 - **The demo provider** is rule-based and intended for demonstrations.
-- **Live-model quality** has been evaluated only on a small synthetic set, with no bilingual human review of outputs.
+- **Live-model quality** has been evaluated only on synthetic sets (30 smoke, 33 meaning and 48 challenge reviews), with no bilingual human review of outputs. On the two harder sets the live model's urgency and category accuracy fall short of the smoke thresholds.
+- **Summary checks** read the foreign objects, food states and refund wording they list, in English, Tamil and Tanglish. A paraphrase outside that vocabulary can pass them.
 - **Excel compatibility** of the export is tested automatically, not by opening it in Microsoft Excel.
 - **Retention** defaults to 30 days and purges data permanently.
 - **End-to-end tests** expect Microsoft Edge to be installed.
