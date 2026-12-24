@@ -354,13 +354,66 @@ The PR #7 run **fails the gate** on that one reply. Every other category passes,
 three live reply drafts. Per-language results, the refund cases, timing, cost and the procedure are in
 [live-ai-verification.md](live-ai-verification.md#complete-post-fix-live-evaluation-pr-7-24-december-2026).
 
+### Final live smoke results (PR #8, prompt `2026-12-24.3`)
+
+One run of the application on the same 30 reviews, from commit `8a5aec6`. It made 34 requests with no retries, at
+a reserved worst case of $0.1678.
+
+| Measure (/30) | PR #7 | PR #8 |
+|---|---|---|
+| Usable analyses | 100% | 100% |
+| Native model acceptance | 96.7% | 93.3% (safe reply for SM-EN-06, SM-TA-06) |
+| Sentiment / category accuracy | 100% / 90.0% | 100% / 90.0% |
+| Urgency accuracy | 86.7% | 96.7% |
+| HIGH recall / precision | 100% / 100% | 100% / 100% |
+| Language identification | 96.7% | 93.3% |
+| Accepted unsupported claims | 1 | 0 |
+| Open HIGH complaints accounted for in the report | not checked | 8/8 |
+
+The gate passes with a **WARNING** (native acceptance below 95%; human review not run). One serious summary error
+was not caught by the gate. SM-TG-07 ("plastic illa") was summarised as "finding plastic". A deterministic check
+added afterwards rejects such summaries. That check, and a script rule for the language label, were verified only
+offline, against the stored outputs.
+
+A held-out set of 33 Tamil and Tanglish meaning cases (`--dataset semantics`, below) was run live once and fails
+the smoke-gate thresholds. Details, the PR #6–#8 comparison and the case-by-case findings are in
+[live-ai-verification.md](live-ai-verification.md#final-live-verification-pr-8-24-december-2026).
+
+### Held-out meaning set (`unar-semantics-v1`, PR #8)
+
+[`unar-semantics-v1.jsonl`](../tests/product/eval/unar-semantics-v1.jsonl) has 33 short reviews (19 Tanglish, 8 Tamil
+and 6 English). It targets distinctions the smoke set touches only once:
+
+- undercooked versus tasteless;
+- cold versus spoiled;
+- a refund received versus one pending;
+- money deducted versus a payment that failed;
+- shown as delivered versus received;
+- a denied versus a confirmed foreign object;
+- mixed versus positive reviews;
+- spelling variants (`vekala`, `jasthi`, `kammiya`).
+
+- **Independence:** no sentence appears in a prompt or in another dataset (a test checks this).
+- **Separate set:** it is not part of `all`, so the fixture baseline is unaffected.
+- **Labels:** `provisional_unreviewed`.
+- **Running it:** `python tests/product/ai_eval.py --dataset semantics` runs it offline. That is the demo analyser,
+  which is not tuned on this set and fails its thresholds. Add `--live …` for the model.
+
 **Live dry run (recorded for PR #5).** 404 reviews (benchmark, challenge and legacy) with up to 3 attempts each. The
 worst case is $0.53 without retries and $1.59 if every call retries. Every review fits the per-review ceiling. No
 request was sent.
 
 ## Human review
 
-Semantic correctness of summaries and replies is **not established** until a bilingual reviewer scores them.
+Semantic correctness of summaries and replies is **not established** until a bilingual reviewer scores them. Status:
+**NOT_RUN**.
+
+Since PR #8 every live run also writes `human-review-sheet.csv`:
+
+- the reviewer columns: summary faithfulness, translation accuracy, urgency appropriateness, reply safety, comments
+  and decision;
+- every decision starts as `PENDING`;
+- the guide and scoring criteria are in [human-review.md](human-review.md).
 
 `human-review.csv` (UTF-8 with BOM, so Excel shows Tamil correctly) has one row per review with the model's output. Its blank criteria columns are:
 
@@ -379,7 +432,9 @@ The reviewer should also mark any expected label they disagree with. Disputed la
 
 - Synthetic reviews written by one author: vocabulary and style are narrower than real customer text.
 - Labels are provisional, and some cases are ambiguous by nature; see `ambiguity_notes`.
-- The fact-coverage metric is a keyword proxy, and the claim checks are pattern-based. A determined paraphrase can evade both.
+- The fact-coverage metric is a keyword proxy, and the claim checks are pattern-based. A determined paraphrase can evade both. In PR #8 a summary that reversed a denial ("finding plastic" for "plastic illa") passed the fact proxy.
+- The reply-claim policy (`app/ai/claims.py`) recognises the confirmation wording it lists. A confirmation phrased
+  differently is treated as unconfirmed, and the safe reply is used.
 - Disclosure: the fixture's Tamil and Tanglish abuse vocabulary was extended in PR #3 before this dataset was written. Legacy held-out case HO-08 had informed that change, so HO-08 is no longer independent evidence.
 - Live-model quality has been measured only on 30 synthetic smoke reviews (see
   [live-ai-verification.md](live-ai-verification.md)), not on this benchmark, and not by a human reviewer.
